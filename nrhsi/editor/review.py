@@ -19,7 +19,7 @@ import ev_judge as EJ  # noqa: E402
 STAND = "plain27"        # оценщик: 27B без рассуждения, T=0 (EV13, EV14)
 FULL = os.path.join(ROOT, "runs", "full_1112")        # полные виды: все прогоны (src тот же, что у видов писателя)
 WORK = os.path.join(ROOT, "runs", "evw_1113", "chk")  # копии полных видов с tests/runs.py — для шагов прогонов
-ROUNDS = 6               # предохранитель: после стольких вердиктов finish завершает как есть (писателю не печатается)
+ROUNDS = 30              # предохранитель: после стольких вердиктов check завершает как есть (писателю не печатается; 15.11 — check зовут чаще)
 
 
 def _obs(path):
@@ -44,7 +44,7 @@ def review(run):
                 "The replay only takes the model's replies from the logs, so the time goes to the harness itself: on "
                 "some recorded run the changed harness seems to loop without ever asking the model again.")
         rec["parts"].append({"part": "replay", "verdict": "Failed", "content": text})
-        return False, ("Not finished yet. " + text + "\n\nChange src/ with edit, then call finish again."), rec
+        return False, (text + "\n\nChange src/ with edit, then call check again."), rec
     for name, user, prompt in parts:
         if not user:
             rec["parts"].append({"part": name, "verdict": "skip"})
@@ -61,11 +61,11 @@ def review(run):
         return True, "Finished.", rec
     what = {"code": "the change to the code of the harness, with the recorded runs replayed on it",
             "prompt": "the change to what the model gets before its first step (the prompt)"}
-    text = ["Not finished yet. A reviewer checked your change against the observation. It does not accept it yet."]
+    text = ["The reviewer checked your change against the observation. It does not accept it yet."]
     for name, content in bad:
         text.append(f"The reviewer's answer on {what[name]}:\n{content.strip()}")
     ok_parts = [p["part"] for p in rec["parts"] if p["verdict"] == "Ok"]
     if ok_parts:
         text.append("The reviewer accepted " + " and ".join(what[p] for p in ok_parts) + ".")
-    text.append("Change src/ with edit where the reviewer points, then call finish again.")
+    text.append("Change src/ with edit where the reviewer points, then call check again.")
     return False, "\n\n".join(text), rec

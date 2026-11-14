@@ -66,7 +66,7 @@ def no_call(run, r, rec):
     run.w(rec)
     run.note_user("Your reply contained a tool call the system could not parse. Call a tool again using the "
                   "tool-calling format." if malformed else
-                  "Your reply contained no tool call. Continue with the tools; call finish when you are done.")
+                  "Your reply contained no tool call. Continue with the tools; call check when you have a change.")
     return "forced: too many replies without a tool call" if st["no_call"] >= C.MAX_NO_CALL else None
 
 

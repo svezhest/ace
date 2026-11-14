@@ -67,7 +67,7 @@ def do_call(run, name, raw, res):
         return bash_call(run, args, res)
     if name == "edit":
         return edit_call(run, args, res)
-    if name == "finish":
+    if name == "check":
         return GA.finish(run)
     run.st["bad_call"] += 1
     res["format_fail"] = "unknown_tool"
