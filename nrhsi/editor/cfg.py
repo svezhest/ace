@@ -17,8 +17,8 @@ BENCH = None             # --bench (work.build_work)
 REVIEW_OBS = None        # файл наблюдения (--input-text): его же получает оценщик на finish
 TICKET = None            # --ticket: {change_expected: prompt|control|any, runs, keep} — ожидание ревьювера; проверка после правки
 
-BASH_LIMIT = 25          # вызовов bash; потом — финальные ходы
-STEP_BUDGET = 60         # всех вызовов инструментов
+BASH_LIMIT = 100         # вызовов bash; потом — финальные ходы. 14.11: предохранитель, писателю не называется (было 25 в промпте — якорь)
+STEP_BUDGET = 200        # всех вызовов инструментов; предохранитель
 FINAL_TURNS = 3          # ходов без bash: правки применяются и проверяются
 HARD_AT = 54000          # оценка prompt -> финальные ходы
 MAX_NO_CALL = 6
