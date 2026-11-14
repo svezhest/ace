@@ -25,6 +25,8 @@ def loop(run):
         if est >= C.HARD_AT and not run.final_left:
             PH.enter_final(run, "context")
         if est >= F.CTX - F.MAX_GEN - 1500:
+            from . import gate as GA
+            GA.review_at_end(run)   # 14.11: вердикт на итоговую правку — для записи, писателю ответить уже нечем
             return "forced: context estimate too large to send"
         end = TU.turn(run, est)
     return end
