@@ -50,6 +50,9 @@ def review(run):
         if not user:
             rec["parts"].append({"part": name, "verdict": "skip"})
             continue
+        # 17.11: вход оценщика — в файл сессии; по ним после серии меряется, сколько входа повторяется от check к check
+        d = os.path.join(run.root, "review_in"); os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, f"{run.st['tool_calls']}_{name}.txt"), "w").write(user)
         t0 = time.time()
         r = EJ.call(prof, EI.PROMPTS[prompt], user, 1)
         content = r["choices"][0]["message"].get("content") or ""
