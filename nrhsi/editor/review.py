@@ -1,6 +1,6 @@
 """Оценщик правки на finish писателя (автор 13.11): вместо проверок после правки (smoke, rerun, тикет) писатель получает
-вердикт оценщика. Две части, каждая своим вызовом (EV14): логика — подача EV6a (блоки задетых прогонов, промпт `runs`),
-перепрогон после промпта; промпт — всё, что модель получает до шага 1, до и после правки (`prompt_edit`).
+вердикт оценщика. Две части, каждая своим вызовом (EV14): логика — подача автора (EV12: заголовок блока
+«previously OK / NOT OK», окно до места, редкие шаги раньше; промпт `runs_v2`; выбрана 17.11 по EV26), перепрогон после промпта; промпт — всё, что модель получает до шага 1, до и после правки (`prompt_edit`).
 Ok — обе части Ok или пропущены; иначе писатель получает ответ оценщика как есть."""
 import json
 import os
@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(ROOT, "probes", "1112"))
 import ev_input as EI  # noqa: E402
 import ev_judge as EJ  # noqa: E402
 
-STAND = "plain27"        # оценщик: 27B без рассуждения, T=0 (EV13, EV14)
+STAND = "eval9t"         # оценщик: 9B с рассуждением, T=0 (автор 17.11: «все на 9б thinking включая оценщика»); до 17.11 — plain27
 FULL = os.path.join(ROOT, "runs", "full_1112")        # полные виды: все прогоны (src тот же, что у видов писателя)
 WORK = os.path.join(ROOT, "runs", "evw_1113", "chk")  # копии полных видов с tests/runs.py — для шагов прогонов
 ROUNDS = 30              # предохранитель: после стольких вердиктов check завершает как есть (писателю не печатается; 15.11 — check зовут чаще)
@@ -36,7 +36,8 @@ def review(run):
     tag = f"{os.path.basename(run.root)}_{run.st['tool_calls']}"
     rec, bad = {"type": "review", "call": run.st["tool_calls"], "stand": STAND, "parts": []}, []
     try:
-        parts = [("code", EI.build_from([(0, final)], full, C.BENCH, obs, work, tag, blocks=True, logic_only=True), "runs"),
+        parts = [("code", EI.build_from([(0, final)], full, C.BENCH, obs, work, tag, blocks=True, logic_only=True,
+                                         win=(6, 0), sparse=((15, 10), (10, 5), (7, 3)), v2=True), "runs_v2"),
                  ("prompt", EI.build_prompt_from(final, full, C.BENCH, obs), "prompt_edit")]
     except subprocess.TimeoutExpired as e:
         # 14.11 (EV16 00): перепрогон не кончился — харнесс, вероятно, крутится без вызова модели; это факт о правке
