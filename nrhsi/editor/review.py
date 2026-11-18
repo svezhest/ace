@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 from . import cfg as C
@@ -16,7 +17,34 @@ sys.path.insert(0, os.path.join(ROOT, "probes", "1112"))
 import ev_input as EI  # noqa: E402
 import ev_judge as EJ  # noqa: E402
 
-STAND = "eval9t"         # оценщик: 9B с рассуждением, T=0 (автор 17.11: «все на 9б thinking включая оценщика»); до 17.11 — plain27
+STAND = "haiku"          # оценщик: Haiku 5.5 через `claude -p` (автор 18.11: исключить влияние оценщика; EV29 — 20 из 25,
+                         # 27B — 19); 17.11 — eval9t (9B с рассуждением, бюджет 2048 резал), до 17.11 — plain27
+HAIKU_CWD = tempfile.mkdtemp(prefix="review_haiku_")   # пустая папка: никакого проектного контекста
+
+
+def _haiku(system, user):
+    """Голый вызов Haiku 5.5 (как EV29): без CLAUDE.md и настроек, без инструментов, свой системный промпт.
+    -> ответ в форме chat.completions, как у EJ.call."""
+    for attempt in range(3):   # сбой CLI (лимит, сеть) — повтор через минуту, а не обрыв сессии
+        p = subprocess.run(["claude", "-p", "--safe-mode", "--setting-sources", "", "--model", "haiku", "--effort", "high",
+                            "--tools", "", "--system-prompt", system, "--output-format", "json",
+                            "--no-session-persistence", "--strict-mcp-config"],
+                           input=user, capture_output=True, text=True, cwd=HAIKU_CWD, timeout=1800)
+        try:
+            d = json.loads(p.stdout)
+        except ValueError:
+            d = {"is_error": True, "result": (p.stdout + p.stderr)[-300:]}
+        if d.get("is_error"):
+            err = f"claude -p: {str(d.get('result'))[:300]}"
+            time.sleep(60)
+            continue
+        break
+    else:
+        raise RuntimeError(err)
+    return {"choices": [{"message": {"content": d.get("result") or ""}}], "usage": d.get("usage"),
+            "models": list(d.get("modelUsage") or {})}
+
+
 FULL = os.path.join(ROOT, "runs", "full_1112")        # полные виды: все прогоны (src тот же, что у видов писателя)
 WORK = os.path.join(ROOT, "runs", "evw_1113", "chk")  # копии полных видов с tests/runs.py — для шагов прогонов
 ROUNDS = 30              # предохранитель: после стольких вердиктов check завершает как есть (писателю не печатается; 15.11 — check зовут чаще)
@@ -32,7 +60,7 @@ def review(run):
     view = os.path.basename(C.VIEWS[C.BENCH])
     full, work, obs = os.path.join(FULL, view), os.path.join(WORK, view), _obs(C.REVIEW_OBS)
     final = EI.ES.read_src(os.path.join(run.root, "src"))
-    prof = json.load(open(os.path.join(ROOT, "stands", STAND + ".json")))
+    prof = None if STAND == "haiku" else json.load(open(os.path.join(ROOT, "stands", STAND + ".json")))
     tag = f"{os.path.basename(run.root)}_{run.st['tool_calls']}"
     rec, bad = {"type": "review", "call": run.st["tool_calls"], "stand": STAND, "parts": []}, []
     try:
@@ -55,11 +83,11 @@ def review(run):
         d = os.path.join(ROOT, "runs", "review_in", os.path.basename(run.root)); os.makedirs(d, exist_ok=True)
         open(os.path.join(d, f"{run.st['tool_calls']}_{name}.txt"), "w").write(user)
         t0 = time.time()
-        r = EJ.call(prof, EI.PROMPTS[prompt], user, 1)
+        r = _haiku(EI.PROMPTS[prompt], user) if STAND == "haiku" else EJ.call(prof, EI.PROMPTS[prompt], user, 1)
         content = r["choices"][0]["message"].get("content") or ""
         v = EJ.parse(content)[0]
         rec["parts"].append({"part": name, "verdict": v, "sec": round(time.time() - t0, 1), "chars_in": len(user),
-                             "content": content, "usage": r.get("usage")})
+                             "content": content, "usage": r.get("usage"), "models": r.get("models")})
         if v != "Ok":
             bad.append((name, content))
     if not bad:
