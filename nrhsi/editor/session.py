@@ -18,7 +18,8 @@ def _hard_at():
 
 def meta(run, system, first_user):
     return {"type": "meta", "role": "editor", "system": system, "first_user": first_user, "seed": run.seed,
-            "temperature": F.TEMP, "stand": F.STAND,
+            "temperature": F.TEMP, "sampling": F.SAMPLING, "think_budget": F.THINK_BUDGET, "think_history": F.THINK_HISTORY,
+            "stand": F.STAND,
             "root": run.root, "tools": [t["function"]["name"] for t in SC.TOOLS], "tool_schemas": SC.TOOLS,
             "limits": {"bash_limit": C.BASH_LIMIT, "step_budget": C.STEP_BUDGET, "final_turns": C.FINAL_TURNS,
                        "hard_at": _hard_at(), "ctx": F.CTX, "out_chars": F.OUT_CHARS, "max_gen": F.MAX_GEN}}

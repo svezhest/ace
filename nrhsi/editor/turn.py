@@ -50,6 +50,9 @@ def record(run, r, dt):
            "tool_calls": [{"name": c["function"]["name"], "arguments": c["function"]["arguments"]}
                           for c in calls], "results": []}
     amsg = {"role": "assistant", "content": r["content"] or ""}
+    if F.THINK_HISTORY and r.get("reasoning"):
+        # 19.11: шаблон Ornith выводит рассуждение каждой прошлой реплики; без него модель видит пустой <think>
+        amsg["reasoning_content"] = r["reasoning"]
     if calls:
         amsg["tool_calls"] = [{"id": c["id"] or f"call_{st['turns']}_{j}", "type": "function",
                                "function": c["function"]} for j, c in enumerate(calls)]

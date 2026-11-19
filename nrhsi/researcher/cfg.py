@@ -9,6 +9,8 @@ HERE = None              # каталог сессий: logs/, views/ (--home; r
 LAYOUT = None            # вид по умолчанию (--view; researcher/fsr.py — alfworld/view_v3)
 # модель и генерация — только из профиля стенда (stands/<имя>.json, apply_stand в policy.py); до него None
 URL = MODEL = TEMP = THINKING = THINK_BUDGET = STAND = None
+SAMPLING = {}           # 19.11: top_p, top_k, min_p, presence_penalty из профиля; нет ключа — значение стенда
+THINK_HISTORY = False   # 19.11: прошлое рассуждение — в историю (reasoning_content), как ждёт шаблон Ornith
 
 CTX = 65536
 MAX_GEN = None           # max_tokens — из профиля стенда

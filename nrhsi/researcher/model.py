@@ -11,6 +11,7 @@ from . import cfg as C
 def chat(messages, temp, seed, tools=None, tool_choice=None):
     assert C.URL, "no stand profile applied (policy.apply_stand)"
     body = {"model": C.MODEL, "messages": messages, "temperature": temp, "seed": seed, "max_tokens": C.MAX_GEN}
+    body.update(C.SAMPLING)
     url = C.URL
     if C.THINKING:
         body["enable_thinking"] = True
