@@ -35,7 +35,13 @@ def ask(run):
 def account(run, r, est):
     """Учёт токенов по usage ответа."""
     st, u = run.st, r["usage"]
-    run.last_prompt = (u.get("prompt_tokens") or est) + (u.get("completion_tokens") or 0)
+    gen = u.get("completion_tokens") or 0
+    if r.get("reasoning") and not F.THINK_HISTORY:
+        # 19.11: рассуждение в историю не идёт — в следующий промпт оно не попадёт. Раньше оценка его считала, и
+        # ход с 16 тыс. рассуждения сдвигал сессию в финальные ходы раньше времени (EV31 01_h9t: промпт 50,8 тыс.)
+        rt = (u.get("completion_tokens_details") or {}).get("reasoning_tokens")
+        gen = max(0, gen - (rt if isinstance(rt, int) else F.est_tokens(r["reasoning"])))
+    run.last_prompt = (u.get("prompt_tokens") or est) + gen
     run.pending = 0
     st["max_prompt"] = max(st["max_prompt"], u.get("prompt_tokens") or 0)
     st["gen_tokens"] += u.get("completion_tokens") or 0
