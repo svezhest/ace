@@ -1,6 +1,6 @@
 {
   "name": "think9h",
-  "doc": "19.11 (EV33): как thinking, писатель 9B T по карточке Ornith (precise coding: T 0,6, top_p 0,95, top_k 20, min_p 0, presence 0), бюджет рассуждения 4096 на ход (уровень medium по llm-81: без фразы). Прошлое рассуждение — в историю (reasoning_content).",
+  "doc": "19.11 (EV33): как thinking, писатель 9B T по карточке Ornith (precise coding: T 0,6, top_p 0,95, top_k 20, min_p 0, presence 0), бюджет рассуждения 4096 на ход (уровень medium по llm-81: без фразы). Прошлое рассуждение — в историю (reasoning_content). Стенд — probes/1119/stand9q.sh (stand9p + QWEN_BATCH_INVARIANT=1).",
   "model": "ornith15-9b",
   "served_model": "ornith15-9b-mlx-8bit",
   "worker": {
@@ -20,7 +20,8 @@
       "QWEN_WIRED_LIMIT_GB": "21",
       "QWEN_CACHE_LIMIT_GB": "1",
       "QWEN_DRAFT_DFLASH": "none",
-      "QWEN_DRAFT_MTP": "none"
+      "QWEN_DRAFT_MTP": "none",
+      "QWEN_BATCH_INVARIANT": "1"
     }
   },
   "gateways": {
