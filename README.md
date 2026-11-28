@@ -1,107 +1,110 @@
-# NRHSI — самоулучшение харнесса LLM-агента силами самой модели
+# NRHSI — self-improvement of an LLM agent's harness by the model itself
 
-Харнесс — всё, что окружает модель, кроме весов: промпты, код цикла агента, хуки. Здесь малая модель
-(Ornith-1.5-9B) сама улучшает свой харнесс, без более сильного учителя: читает свои проваленные прогоны,
-правит код и промпты, новый вариант замеряется на свежих задачах.
+The harness is everything around the model except its weights: prompts, the agent loop code, hooks. Here a small
+model (Ornith-1.5-9B) improves its own harness without a stronger teacher: it reads its own failed runs, edits the
+code and prompts, and the new variant is measured on fresh tasks.
 
-Малая модель часто предлагает плохие правки. Жадный поиск (как в Self-Harness: принятая правка сразу становится
-основой, решение по 2 попыткам) такие правки закрепляет. Здесь вместо этого дерево: хороший вариант остаётся
-точкой роста, плохой ребёнок его не сдвигает — берётся следующая правка из пула того же узла.
+A small model often proposes bad edits. Greedy search (as in Self-Harness: an accepted edit immediately becomes the
+new base, decided on 2 attempts) locks such edits in. NRHSI uses a tree instead: a good variant stays a growth
+point, a bad child does not move it, and the next edit is taken from the same node's pool.
 
-Своего замера прироста у метода нет. Деревья 31.10–2.11 дали прирост на train ALF, на val он не подтвердился. С 3.11
-метод отлаживается по компонентам: писатель, оценщик правки внутри его цикла, ревьювер. Цель с 19.11: 9B с мышлением
-(T) в каждой роли догоняет 27B без мышления (NT). Где мы по каждой теме и насколько это твёрдо — [docs/MAP.md](docs/MAP.md),
-задачи — [docs/TASKS.md](docs/TASKS.md).
+The method has no measured gain of its own yet. The trees of Oct 31 – Nov 2 gained on ALF train, but the gain did not
+hold on val. Since Nov 3 the method is being debugged component by component: the writer, the edit evaluator inside
+its loop, and the reviewer. Goal since Nov 19: 9B with thinking (T) catches up with 27B without thinking (NT) in every
+role. Where each topic stands and how solid it is: [docs/MAP.md](docs/MAP.md); tasks: [docs/TASKS.md](docs/TASKS.md).
+The docs and the lab journal are in Russian.
 
-## Цикл
+## Loop
 
 ```
-узел (src/) ── замер: M свежих случайных задач ──> доля ok + логи прогонов
+node (src/) ── measure: M fresh random tasks ──> ok share + run logs
    │
-   └─ ревьювер: по сессии на проваленный прогон (шаги прогона в первом сообщении) -> report (наблюдения)
-        └─ писатель: наблюдение -> edit(path, old, new) по копии src/
-             └─ finish -> оценщик: Ok / Failed с местом поломки; Failed — писателю, правит дальше
-                  └─ кандидат в пул узла
-                                                                     │
-следующий узел = замер кандидата из пула узла с лучшей долей ok  <───┘
+   └─ reviewer: one session per failed run (the run's steps in the first message) -> report (observations)
+        └─ writer: observation -> edit(path, old, new) on a copy of src/
+             └─ finish -> evaluator: Ok / Failed with the place it breaks; Failed goes back to the writer
+                  └─ candidate in the node's pool
+                                                                         │
+next node = measured candidate from the pool of the node with the best ok share  <───┘
 ```
 
-Ревьювер (в коде и старых журналах — исследователь, `nrhsi/researcher/`) и писатель (редактор, `nrhsi/editor/`) —
-одна и та же модель в роли coding-агента: bash только на чтение, свои инструменты (`report` / `edit`), `finish`.
-Оценщик — отдельные вызовы модели без инструментов: логика правки (блок на каждый задетый прогон, перепрогон после
-промпта) и промпт (всё, что модель получает до шага 1, до и после правки: цель вместо запрета, без деталей задачи).
-Вердикт оценщика писатель получает как есть, вместо механического «Ok» после smoke.
+The reviewer (called "researcher" in the code and in older journals, `nrhsi/researcher/`) and the writer ("editor",
+`nrhsi/editor/`) are the same model acting as a coding agent: read-only bash, their own tools (`report` / `edit`),
+`finish`. The evaluator is a set of separate model calls without tools: one for the edit's logic (a block per
+affected run, re-run after the prompt) and one for the prompt (everything the model receives before step 1, before
+and after the edit: a goal instead of a prohibition, no task details). The writer receives the evaluator's verdict
+as is, instead of a mechanical "Ok" after smoke.
 
-## Раскладка
+## Layout
 
-Код метода — в `nrhsi/`, остальные каталоги — стенд: бенчмарки, запуск ролей, данные прогонов и сессий
-(`logs/`, `views/`, `work/`, `out/`, `runs/` — вне git).
+The method's code is in `nrhsi/`; the other directories are the stand: benchmarks, role launchers, run and session
+data (`logs/`, `views/`, `work/`, `out/`, `runs/` are outside git).
 
-| где | что |
+| where | what |
 |---|---|
-| `nrhsi/tree.py` | цикл метода: замер (раннер бенча), исследование, правки, пул, выбор узла; `python -m nrhsi.tree` |
-| `nrhsi/researcher/` | ревьювер: промпт и политики (`cfg`, `prompt`, `policy`), вид сессии и шаги прогонов для первого сообщения (`views`), песочница и разбор команды (`sandbox`, `check`, `notes`), учёт чтения и ссылок report (`trace`, `evidence`), цикл (`state`, `context`, `tools`, `turn`, `phase`, `nudge`, `session`), транспорт (`model`); `python -m nrhsi.researcher` |
-| `nrhsi/editor/` | писатель: промпты и инструменты (`prompt`, `schema`), вход (`inputs`), копия `src/` и diff (`work`), `edit`, pyflakes (`lint`), ворота finish (`gate`), оценщик правки на finish (`review`; подача и судья — `probes/1112/ev_input.py`, `ev_judge.py`), цикл (`state`, `tools`, `turn`, `phase`, `session`, `cli`); `smoke/<бенч>.py` — `tests/smoke.py` копии; bash и транспорт — ревьювера; `python -m nrhsi.editor` |
-| `nrhsi/plain.py` | вид без комментариев и докстрингов в `src/*.py`, с минимальным README; поведение кода то же |
-| `nrhsi/facade.py` | общий интерфейс пакета роли: `пакет.ИМЯ` читает и пишет имя в модуле-владельце (заглушки, `--set`) |
-| `nrhsi/bin/` | программы песочницы: `runs` (логи прогонов: список, `runs steps N` — прогон по шагам), `python3` |
-| `nrhsi/site/` | `sitecustomize.py`: «/» = корень каталога сессии и для python3 в песочнице |
-| `start/` | стартовый харнесс: `template/` (цикл агента, пустые хуки) + `<бенч>.patch` + `<бенч>/` (промпты, `bridge.py`) + `<бенч>.README.md` (README для модели); сборка — `tools/make_start.py` |
-| `tools/` | `make_start.py` — сборка стартового `src/` или вида узла (`--view`); `to_events.py` — перевод старых логов-бесед в логи событий |
-| `alfworld/`, `appworld/` | бенчмарк: `runner/` (замер `src/` на задачах: модель, бюджет, логи событий, `run.py --out`), `tests/test_harness.py` (харнесс и раннер на заглушке модели; `HARNESS_SRC` — проверить правленую копию), `tools/` (сплиты, повтор логов, сверка с апстримом), `splits.json`, `bench/` (ALFWorld: задача AgentBench как есть + `fixture.py`), `view_v3/` (текущий вид: README.md + src/ = старт, logs/ — вне git), `views_e3/` (виды узлов экспериментов), `JOURNAL.md` |
-| `researcher/` | стенд ревьювера: `fsr.py` (запуск: сессии в `researcher/logs`, `researcher/views`, вид по умолчанию `alfworld/view_v3`), `analyze.py`, `show_run.py` (разбор сессий и прогонов), `JOURNAL.md` |
-| `editor/` | стенд писателя: `replay.py`, `replay_cmp.py` (проигрыш записанной сессии без модели и сверка двух проигрышей), `fork.py`, `roll.py`, `fork_check.py` (развилка записанной сессии на ходу T и прокат её харнессом), `rerun.py` (где правленый `src/` расходится с записанными прогонами), `val_edit.py` (замер правки на val), `tests/`, `JOURNAL.md`; сессии — `editor/logs`, `out`, `work` (вне git) |
-| `stand.py`, `stands/` | профиль стенда — единственный источник модели и генерации; сверка живого стенда с профилем перед прогоном |
-| `probes/<ММДД>/` | скрипты проб: подачи оценщика, разметка, лаунчеры стендов (`1119/stand9q.sh`, `1120/stand27c.sh`) |
-| `docs/` | [MAP](docs/MAP.md) (карта тем) → [method](docs/method.md), [writer](docs/writer.md), [writer.evaluator](docs/writer.evaluator.md), [reviewer](docs/reviewer.md), [bench](docs/bench.md); лабораторный журнал — `docs/lab/` (проба = файл, указатель [INDEX](docs/lab/INDEX.md)); видеокарта — [gpu.md](docs/gpu.md); журналы до 10.11 — NIGHT-*, DIARY-*, LAB-* |
+| `nrhsi/tree.py` | the method's loop: measurement (bench runner), review, edits, pool, node choice; `python -m nrhsi.tree` |
+| `nrhsi/researcher/` | reviewer: prompt and policies (`cfg`, `prompt`, `policy`), session view and run steps for the first message (`views`), sandbox and command parsing (`sandbox`, `check`, `notes`), tracking of reads and report references (`trace`, `evidence`), loop (`state`, `context`, `tools`, `turn`, `phase`, `nudge`, `session`), transport (`model`); `python -m nrhsi.researcher` |
+| `nrhsi/editor/` | writer: prompts and tools (`prompt`, `schema`), input (`inputs`), `src/` copy and diff (`work`), `edit`, pyflakes (`lint`), finish gate (`gate`), edit evaluator on finish (`review`; input layout and judge in `probes/1112/ev_input.py`, `ev_judge.py`), loop (`state`, `tools`, `turn`, `phase`, `session`, `cli`); `smoke/<bench>.py` is the copy's `tests/smoke.py`; bash and transport come from the reviewer; `python -m nrhsi.editor` |
+| `nrhsi/plain.py` | a view without comments and docstrings in `src/*.py` and with a minimal README; code behaviour unchanged |
+| `nrhsi/facade.py` | shared interface of a role package: `package.NAME` reads and writes the name in its owning module (stubs, `--set`) |
+| `nrhsi/bin/` | sandbox programs: `runs` (run logs: list, `runs steps N` prints a run step by step), `python3` |
+| `nrhsi/site/` | `sitecustomize.py`: "/" is the session directory root for python3 in the sandbox too |
+| `start/` | starting harness: `template/` (agent loop, empty hooks) + `<bench>.patch` + `<bench>/` (prompts, `bridge.py`) + `<bench>.README.md` (README for the model); built by `tools/make_start.py` |
+| `tools/` | `make_start.py` builds the starting `src/` or a node view (`--view`); `to_events.py` converts old chat logs into event logs |
+| `alfworld/`, `appworld/` | benchmark: `runner/` (measures `src/` on tasks: model, budget, event logs, `run.py --out`), `tests/test_harness.py` (harness and runner on a model stub; `HARNESS_SRC` checks an edited copy), `tools/` (splits, log replay, upstream comparison), `splits.json`, `bench/` (ALFWorld: the AgentBench task as is + `fixture.py`), `view_v3/` (current view: README.md + src/ = start, logs/ outside git), `views_e3/` (experiment node views), `JOURNAL.md` |
+| `researcher/` | reviewer stand: `fsr.py` (launcher: sessions in `researcher/logs`, `researcher/views`, default view `alfworld/view_v3`), `analyze.py`, `show_run.py` (session and run inspection), `JOURNAL.md` |
+| `editor/` | writer stand: `replay.py`, `replay_cmp.py` (replay a recorded session without the model and compare two replays), `fork.py`, `roll.py`, `fork_check.py` (fork a recorded session at turn T and roll it out through the harness), `rerun.py` (where an edited `src/` diverges from recorded runs), `val_edit.py` (measure an edit on val), `tests/`, `JOURNAL.md`; sessions in `editor/logs`, `out`, `work` (outside git) |
+| `stand.py`, `stands/` | stand profile: the single source of model and generation settings; the live stand is checked against the profile before a run |
+| `probes/<MMDD>/` | probe scripts: evaluator inputs, labeling, stand launchers (`1119/stand9q.sh`, `1120/stand27c.sh`) |
+| `docs/` | [MAP](docs/MAP.md) (topic map) → [method](docs/method.md), [writer](docs/writer.md), [writer.evaluator](docs/writer.evaluator.md), [reviewer](docs/reviewer.md), [bench](docs/bench.md); lab journal in `docs/lab/` (one file per probe, index [INDEX](docs/lab/INDEX.md)); GPU ownership: [gpu.md](docs/gpu.md); journals before Nov 10: NIGHT-\*, DIARY-\*, LAB-\* |
 
-## Запуск
+## Running
 
-Нужны macOS (`sandbox-exec`, python3 из Command Line Tools), модель за OpenAI-совместимым API (адрес и генерация —
-из `stands/<имя>.json`, `--stand`), ALFWorld (`alfworld/.venv`, игры в `ALFWORLD_DATA`, по умолчанию
-`alfworld/data/alfworld`) и/или AppWorld (`appworld/.venv`; репозиторий AppWorld с данными и
-venv — `APPWORLD_DIR`, по умолчанию `~/Projects/appworld`).
+Requires macOS (`sandbox-exec`, python3 from Command Line Tools), a model behind an OpenAI-compatible API (address
+and generation from `stands/<name>.json`, `--stand`), ALFWorld (`alfworld/.venv`, games in `ALFWORLD_DATA`, default
+`alfworld/data/alfworld`) and/or AppWorld (`appworld/.venv`; the AppWorld repository with data and venv in
+`APPWORLD_DIR`, default `~/Projects/appworld`).
 
 ```
-cd alfworld && .venv/bin/python runner/run.py --view view_v3 --n 40 --seed 1 --tag base   # замер -> runs/base, логи в view_v3/logs
-python3 -m nrhsi.researcher --home H --view V --runs 11 --policy final --stand res9t --seed 1 --tag r11   # ревьювер на run 11
-python3 -m nrhsi.editor --home editor --bench alf --input-text obs.md --stand res9t --seed 1 --tag e1   # писатель + оценщик -> editor/out/e1.diff
+cd alfworld && .venv/bin/python runner/run.py --view view_v3 --n 40 --seed 1 --tag base   # measure -> runs/base, logs in view_v3/logs
+python3 -m nrhsi.researcher --home H --view V --runs 11 --policy final --stand res9t --seed 1 --tag r11   # reviewer on run 11
+python3 -m nrhsi.editor --home editor --bench alf --input-text obs.md --stand res9t --seed 1 --tag e1   # writer + evaluator -> editor/out/e1.diff
 python3 -m nrhsi.tree alfworld --out runs/tree1 --m 40 --k 5 --s 3 --children 10 --lint editor/lint
 ```
 
-`--runs` с одним прогоном — сессия по этому прогону: первое сообщение — постановка и вывод `runs steps N`. Без
-`--runs` — K случайных провалов (`--k`, `--seed`). Писатель на каждый finish с изменённым `src/` отдаёт правку
-оценщику; оценщик читает то же наблюдение, что писатель, файлом — поэтому вход писателя `--input-text`. Вход
-`--input` (report сессий ревьювера по тегу) с оценщиком пока не связан. Тесты бенчей: `cd alfworld && .venv/bin/python -m pytest -q tests` (и так же в `appworld`).
+`--runs` with a single run gives a session about that run: the first message is the task statement plus the output of
+`runs steps N`. Without `--runs`, the reviewer gets K random failures (`--k`, `--seed`). On every finish with a
+changed `src/` the writer hands the edit to the evaluator; the evaluator reads the same observation file as the
+writer, so the writer's input is `--input-text`. The `--input` option (reviewer session reports by tag) is not yet
+wired to the evaluator. Bench tests: `cd alfworld && .venv/bin/python -m pytest -q tests` (same in `appworld`).
 
-## Что довести
+## What remains
 
-**Калибровка** — довести компонент, чтобы хорошо работал. **Абляция** — сравнить варианты в диссертации.
+**Calibration**: bring a component to working well. **Ablation**: compare variants in the thesis.
 
-| компонент | состояние | что дальше |
+| component | state | next |
 |---|---|---|
-| ревьювер: механика | лимит 40 вызовов, отбивка «Not run» после 5 вызовов без report, финал по краю окна, `runs`, python; команда разбирается до запуска (`check.py`, `notes.py`): понятный отказ, заметки к пустому выводу и ошибкам, обрезка с указанием, как дочитать | — |
-| ревьювер: качество находок | с 24.11 по сессии на прогон, шаги прогона в первом сообщении. По ключу из 11 провалов с вкладом харнесса верно названы: 9B T — 5 и 5 (seed 1 / 2), 27B NT — 7; добавки к первому сообщению (src/, ближайший пройденный прогон) 9B не подняли ([RV2](docs/lab/1124/RV2-per-run-steps.md)). Демо-диалог промпта всё ещё принимается за эпизод | **калибровка** ([reviewer.md](docs/reviewer.md)) |
-| писатель | годных правок мало; почти всё снято на 9B NT ([writer.md](docs/writer.md)) | **калибровка**; вход (наблюдения / варианты исправлений) и число правок в узле — **абляция** |
-| оценщик правки | встроен в finish писателя (14.11), 27B NT (`plain27`); на 26 правках кода подача автора 21 из 26 верных вердиктов ([writer.evaluator.md](docs/writer.evaluator.md)) | **калибровка**: 9B T на месте 27B NT |
-| дерево (`nrhsi/tree.py`) | на ролях до 14.11: ревьювер по K провалам, писатель с `--input`; с оценщиком на finish не сведено (оценщику нужен файл наблюдения) | свести с ревьювером по прогону и оценщиком |
-| замер | M = 40 без обоснования, T = 0 | **калибровка**; ранняя остановка детей (10/20/40) не перенесена |
-| поиск | лучший узел с непустым пулом | жадно / дерево / beam — **абляция** |
-| слияние узлов разных веток | нет | сделать; условия слияния не решены |
-| изоляция | ревьювер и писатель — `sandbox-exec`: только чтение каталога, без записи и сети; «/» — корень каталога, как в смонтированном образе | правленый `src/` (хуки) исполняется без песочницы — довести |
-| сравнения | нет | Self-Harness, Harness-R1, PRISM, GEPA, ACE на тех же моделях; затем модель больше |
+| reviewer: mechanics | 40-call limit, a "Not run" bounce after 5 calls without a report, final call at the context edge, `runs`, python; commands are parsed before running (`check.py`, `notes.py`): a clear refusal, notes on empty output and errors, truncation that says how to read on | — |
+| reviewer: finding quality | since Nov 24, one session per run with the run's steps in the first message. Of 11 failures with a harness contribution in the answer key, correctly named: 9B T 5 and 5 (seed 1 / 2), 27B NT 7; additions to the first message (src/, the nearest passed run) did not lift 9B ([RV2](docs/lab/1124/RV2-per-run-steps.md)). The prompt's demo dialogue is still taken for part of the episode | **calibration** ([reviewer.md](docs/reviewer.md)) |
+| writer | few good edits; almost everything measured on 9B NT ([writer.md](docs/writer.md)) | **calibration**; writer input (observations / fix options) and number of edits per node: **ablation** |
+| edit evaluator | wired into the writer's finish (Nov 14), 27B NT (`plain27`); on 26 code edits the author's input layout gives 21 of 26 correct verdicts ([writer.evaluator.md](docs/writer.evaluator.md)) | **calibration**: 9B T in place of 27B NT |
+| tree (`nrhsi/tree.py`) | still uses the roles as of Nov 14: reviewer over K failures, writer with `--input`; not reconciled with the evaluator on finish (the evaluator needs an observation file) | reconcile with the per-run reviewer and the evaluator |
+| measurement | M = 40 without justification, T = 0 | **calibration**; early stopping of children (10/20/40) not ported |
+| search | best node with a non-empty pool | greedy / tree / beam: **ablation** |
+| merging nodes from different branches | none | to do; merge conditions undecided |
+| isolation | reviewer and writer run under `sandbox-exec`: read-only directory, no writes, no network; "/" is the directory root, as in a mounted image | the edited `src/` (hooks) runs outside the sandbox: to do |
+| comparisons | none | Self-Harness, Harness-R1, PRISM, GEPA, ACE on the same models; then a larger model |
 
-## Модели на стенде
+## Models on the stand
 
-Профили — `stands/<имя>.json`: модель, шлюз, генерация. Профиль пишется в мету каждого прогона (`run.json`: `stand`) и
-каждой сессии (`provenance`). Основные:
+Profiles are `stands/<name>.json`: model, gateway, generation. The profile is written into the metadata of every run
+(`run.json`: `stand`) and every session (`provenance`). Main profiles:
 
-| профиль | модель | генерация | где |
+| profile | model | generation | used for |
 |---|---|---|---|
-| `res9t` | Ornith-1.5-9B, MLX 8 бит (`stand9q.sh`) | мышление, бюджет 2048, T 1.0, top_p 0.95, top_k 20 | ревьювер 9B T |
-| `eval9tc` | то же | мышление, бюджет 16384, T 1.0 | оценщик 9B T |
-| `res27`, `plain27` | Qwen3.8-27B oQ4e (`stand27c.sh`) | без мышления, T 0 | ревьювер и оценщик 27B NT |
-| `think27` | то же | мышление, бюджет 4096, T 0 | 27B T |
+| `res9t` | Ornith-1.5-9B, MLX 8-bit (`stand9q.sh`) | thinking, budget 2048, T 1.0, top_p 0.95, top_k 20 | reviewer 9B T |
+| `eval9tc` | same | thinking, budget 16384, T 1.0 | evaluator 9B T |
+| `res27`, `plain27` | Qwen3.8-27B oQ4e (`stand27c.sh`) | no thinking, T 0 | reviewer and evaluator 27B NT |
+| `think27` | same | thinking, budget 4096, T 0 | 27B T |
 
-Исполнитель в бенчмарках — T = 0 (AppWorld: seed 100, без `max_tokens`; ALFWorld: `max_tokens` 4096). Кто сейчас
-занимает видеокарту и как её взять и отдать — [docs/gpu.md](docs/gpu.md).
+The executor in the benchmarks runs at T = 0 (AppWorld: seed 100, no `max_tokens`; ALFWorld: `max_tokens` 4096). Who
+currently holds the GPU and how to take and release it: [docs/gpu.md](docs/gpu.md).
