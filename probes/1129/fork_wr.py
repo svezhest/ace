@@ -46,6 +46,8 @@ def rebuild(path, marker):
         calls = [{"id": f"call_{r['i']}_{j}", "type": "function",
                   "function": {"name": c["name"], "arguments": c["arguments"]}} for j, c in enumerate(r["tool_calls"])]
         a = {"role": "assistant", "content": r.get("content") or ""}
+        if meta.get("think_history") and r.get("reasoning"):   # как turn.record: рассуждение — в историю
+            a["reasoning_content"] = r["reasoning"]
         if calls:
             a["tool_calls"] = calls
         msgs.append(a)
