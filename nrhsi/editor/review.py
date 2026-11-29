@@ -25,7 +25,8 @@ HAIKU_CWD = tempfile.mkdtemp(prefix="review_haiku_")   # пустая папка
 def _haiku(system, user):
     """Голый вызов Haiku 5.5 (как EV29): без CLAUDE.md и настроек, без инструментов, свой системный промпт.
     -> ответ в форме chat.completions, как у EJ.call."""
-    for attempt in range(3):   # сбой CLI (лимит, сеть) — повтор через минуту, а не обрыв сессии
+    for wait in (60, 120, 240, 480, 600, 600, 0):   # сбой CLI (лимит, сеть) — повторы ~35 мин, а не обрыв сессии
+        # 29.11: 3 повтора по минуте не переживали обрыв сети (ENOTFOUND) — писатель 10 раз видел RuntimeError
         p = subprocess.run(["claude", "-p", "--safe-mode", "--setting-sources", "", "--model", "haiku", "--effort", "high",
                             "--tools", "", "--system-prompt", system, "--output-format", "json",
                             "--no-session-persistence", "--strict-mcp-config"],
@@ -36,7 +37,7 @@ def _haiku(system, user):
             d = {"is_error": True, "result": (p.stdout + p.stderr)[-300:]}
         if d.get("is_error"):
             err = f"claude -p: {str(d.get('result'))[:300]}"
-            time.sleep(60)
+            time.sleep(wait)
             continue
         break
     else:
