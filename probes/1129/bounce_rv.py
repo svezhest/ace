@@ -35,7 +35,8 @@ def rebuild(path, series=1):
     allidx, run_len = [], 0
     for r in rows[1:]:
         if r["type"] == "note":
-            msgs.append({"role": "user", "content": r["text"]})
+            if not r["text"].startswith("[harness]"):   # «[harness] …» — только в лог (run.w), модели не идёт
+                msgs.append({"role": "user", "content": r["text"]})
             continue
         if r["type"] != "turn":
             continue
@@ -99,9 +100,9 @@ def apply(msgs, idx, var):
     return m
 
 
-def ask(messages, seed):
+def ask(messages, seed, tools=None):   # tools: P.FINAL_TOOLS в финальной фазе (как turn.py:18)
     body = {"model": "ornith15-9b", "messages": messages, "temperature": PROF["temperature"], "seed": seed,
-            "max_tokens": PROF["max_tokens"], "tools": P.TOOLS, "enable_thinking": True,
+            "max_tokens": PROF["max_tokens"], "tools": tools or P.TOOLS, "enable_thinking": True,
             "thinking_budget": PROF["think_budget"], **PROF["sampling"]}
     req = urllib.request.Request(URL, data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json", "Authorization": "Bearer x"})

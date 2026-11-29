@@ -60,7 +60,9 @@ def rebuild(path):
     msgs = [{"role": "system", "content": meta["system"]}, {"role": "user", "content": meta["first_user"]}]
     for r in rows[1:]:
         if r["type"] == "note":
-            msgs.append({"role": "user", "content": r["text"]}); continue
+            if not r["text"].startswith("[harness]"):   # «[harness] …» — только в лог (run.w), модели не идёт
+                msgs.append({"role": "user", "content": r["text"]})
+            continue
         if r["type"] != "turn":
             continue
         calls = [{"id": f"call_{r['i']}_{j}", "type": "function",
@@ -79,7 +81,8 @@ def rebuild(path):
             nxt = next((x for x in rows if x.get("type") == "turn" and x["i"] > r["i"]), None)
             return msgs, idx, {"turn": r["i"], "log": os.path.basename(path),
                                "next_prompt_tokens": (nxt or {}).get("usage", {}).get("prompt_tokens"),
-                               "next_first": (nxt or {}).get("tool_calls", [{}])[0].get("name") if nxt else None}
+                               "next_first": (nxt or {}).get("tool_calls", [{}])[0].get("name") if nxt else None,
+                               "final": bool((nxt or {}).get("final"))}
     return None
 
 
@@ -106,7 +109,7 @@ def run(odir, vars_=None):
         for i in pre[k]["idx"]:
             m[i]["content"] = VARS[v](m[i]["content"], parse(m[i]["content"]))
         try:
-            rec = {"var": v, "prefix": k, "seed": s, "log": pre[k]["info"]["log"], "resp": BR.ask(m, s)}
+            rec = {"var": v, "prefix": k, "seed": s, "log": pre[k]["info"]["log"], "resp": BR.ask(m, s, BR.P.FINAL_TOOLS if pre[k]["info"].get("final") else None)}
         except Exception as e:  # noqa: BLE001
             rec = {"var": v, "prefix": k, "seed": s, "error": f"{type(e).__name__}: {e}"}
         with open(f"{odir}/{v}.jsonl", "a") as f:
