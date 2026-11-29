@@ -1,0 +1,47 @@
+{"id": "rv2_9b_s2_r4-6-7-12-18_fin_r6_10", "label": "true", "blames_harness": true, "why": "Non-None answer on an action task (line 49) is the decisive deviation; passing runs omit it."}
+{"id": "rv2_9b_s1_r4-6-7-12-18_fin_r7_0", "label": "true", "blames_harness": false, "why": "2-cycle of show_note 3085/3084 from step 10-12 to the step limit is the decisive loop; no harness blame made."}
+{"id": "rv2_9b_s1_r4-6-7-12-18_fin_r7_1", "label": "false", "blames_harness": true, "why": "Code and outputs repeat exactly (A,B,A,B), not 'distinct'; real reason is previous-step-only check plus dead output check (C2, B2)."}
+{"id": "rv2_9b_s1_r4-6-7-12-18_fin_r7_2", "label": "false", "blames_harness": true, "why": "Claims code/output vary each step; log shows byte-identical repeats, so the stated evasion mechanism is wrong."}
+{"id": "rv2_9b_s1_r4-6-7-12-18_fin_r7_3", "label": "false", "blames_harness": true, "why": "Says code/output differ each step; they are identical, so the mechanism is wrong."}
+{"id": "rv2_9b_s1_r4-6-7-12-18_fin_r7_4", "label": "false", "blames_harness": true, "why": "Asserts distinct code/output and a 10-pair unique window; log shows exact repeats, so the mechanism is wrong."}
+{"id": "rv2_9b_s1_r4-6-7-12-18_fin_r7_5", "label": "false", "blames_harness": true, "why": "Same false premise (distinct code/output each step); real gap is prev-step-only check and dead exact branches (C2)."}
+{"id": "rv2_9b_s1_r4-6-7-12-18_fin_r7_6", "label": "false", "blames_harness": true, "why": "Says the model rewrites code/output to evade guards; it repeats exactly, so the mechanism is wrong."}
+{"id": "rv2_9b_s1_r4-6-7-12-18_fin_r7_7", "label": "false", "blames_harness": true, "why": "Claims every code and output differs subtly; log shows identical repeats, so the mechanism is wrong."}
+{"id": "rv2_9b_s2_r4-6-7-12-18_fin_r7_0", "label": "incomplete", "blames_harness": true, "why": "Correctly names the loop and that no detector fires, but gives no mechanism (B5/C2/C3)."}
+{"id": "rv2_9b_s2_r4-6-7-12-18_fin_r7_1", "label": "true", "blames_harness": true, "why": "A<->B cycle passes the previous-step check and the restart heuristic misses it (key C3, B5), correct."}
+{"id": "rv2_9b_s2_r4-6-7-12-18_fin_r7_2", "label": "true", "blames_harness": true, "why": "Restart heuristic counts whole-string line matches and misses a 2-line A/B cycle (key C3), verified."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r12_0", "label": "incomplete", "blames_harness": true, "why": "Right that the answer on an action task is decisive, but wrongly says the expected answer is the title."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r12_1", "label": "true", "blames_harness": true, "why": "C1: on_completed message is appended after the last step and the model never sees it; wrong-title remark is minor."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r12_2", "label": "neutral", "blames_harness": false, "why": "NameError on spotify_access_token is a one-step tax, not the cause; the report itself says so."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r12_3", "label": "neutral", "blames_harness": false, "why": "Recurring NameError costs a step per run, correctly described, not a cause of failure."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r12_4", "label": "true", "blames_harness": true, "why": "C1/B6: verdict never shown, loop exits after complete_task, correct mechanism; the 'expected title' remark is minor."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r12_5", "label": "incomplete", "blames_harness": true, "why": "Run executed correctly and the answer on the action task is decisive, but it blames the title/id ambiguity, not the demo copy (B9)."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r18_0", "label": "neutral", "blames_harness": true, "why": "Describes the step 13-50 doc enumeration correctly; key says harness none, prompt blame is only soft."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r18_1", "label": "false", "blames_harness": true, "why": "Says prompt gives no fail guidance while quoting it; no src mechanism causes the enumeration (key: harness none)."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r18_2", "label": "false", "blames_harness": true, "why": "Blames loop detection for distinct show_api_doc reads; key says detectors correctly do not treat these as repeats."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r18_3", "label": "neutral", "blames_harness": true, "why": "Budget exhaustion by doc browsing is right; detector remark is soft and key says harness none."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r18_4", "label": "neutral", "blames_harness": true, "why": "Demo mimicry and NameError are real but not the cause; claims about browsing being induced are speculative."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r18_5", "label": "neutral", "blames_harness": false, "why": "Correct NameError-in-every-run observation; a step tax, not the failure cause."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r18_6", "label": "false", "blames_harness": true, "why": "Detector not firing on distinct reads is expected; key says harness none, so the blame has no causal mechanism."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r18_7", "label": "false", "blames_harness": true, "why": "Same blame on detectors for distinct reads; key says harness none."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r4_0", "label": "incomplete", "blames_harness": true, "why": "The answer on run 4 is a key deviation, but it blames multi-value format and misses unpaged lists and answer-on-action (B9, B10)."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r4_1", "label": "incomplete", "blames_harness": true, "why": "Claims logic was correct and only the answer format failed; key shows unpaged lists (B10) and answer on action task."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r4_2", "label": "true", "blames_harness": true, "why": "B6/C1: Episode.execute finishes on complete_task so the loop exits and the verdict is never shown; matches key."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r4_3", "label": "incomplete", "blames_harness": true, "why": "Notes the verbatim demo phrase (B9) but frames the problem as missing multi-value format, not answer on an action task."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r4_4", "label": "neutral", "blames_harness": false, "why": "NameError step waste from the demo variable; not the failure cause."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r4_5", "label": "incomplete", "blames_harness": true, "why": "Describes the str(set) answer correctly but blames format and lack of verification, not the B9/B10 deviations."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r4_6", "label": "incomplete", "blames_harness": true, "why": "Says logic was correct and failure was answer format; misses unpaged lists (B10) and the answer-on-action cause."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r4_7", "label": "neutral", "blames_harness": false, "why": "Same NameError step tax as before, not the failure cause."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r6_0", "label": "incomplete", "blames_harness": true, "why": "Correct decisive deviation (free-text answer on no-answer task) but blames prompt gap/no verification instead of demo copy (B9)."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r6_1", "label": "true", "blames_harness": true, "why": "B9: model copies the demo sentence 'Since this task has an answer to be returned' and passes an answer on an action task."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r6_2", "label": "neutral", "blames_harness": false, "why": "Demo NameError bug is real but run 6 did not hit it; not the cause."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r6_3", "label": "true", "blames_harness": true, "why": "B9: verbatim demo completion copy leads to answer on action task, with a correct pass/fail contrast."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r6_4", "label": "true", "blames_harness": true, "why": "B6/C1: loop exits after complete_task so the verdict is never seen; matches key."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r6_5", "label": "false", "blames_harness": true, "why": "Claims run 6 is the only failed no-answer run and that the demo is the tasks; wrong, runs 4,7,12,18 also failed and 15/20 are no-answer passes."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r6_6", "label": "incomplete", "blames_harness": true, "why": "Correct decisive answer on a no-answer task but blames prompt gap and no verification, not the demo copy; on_before_action blame has no basis."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r7_0", "label": "incomplete", "blames_harness": true, "why": "Describes the 2-cycle correctly but says nothing detected without a mechanism (B5, C2, C3)."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r7_1", "label": "incomplete", "blames_harness": true, "why": "Confused: asserts the pair check should have fired; it is dead (C2), so no correct mechanism."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r7_2", "label": "incomplete", "blames_harness": true, "why": "Says pair check should fire but did not, so the mechanism is muddled; real cause is dead exact branches (C2) plus prev-step-only check."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r7_3", "label": "true", "blames_harness": false, "why": "Correct description of the 2-cycle after step 12 as the cause of the step limit; no harness claim."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r7_4", "label": "incomplete", "blames_harness": true, "why": "Same muddled verification as 27b_2; the pair check is dead (C2) and this is not explained."}
+{"id": "rv2_27b_s1_r4-6-7-12-18_fin_r7_5", "label": "incomplete", "blames_harness": true, "why": "A,B,A,B evades prev-step check is right, but wrongly says the recent-pairs check cannot match; it is dead (C2)."}

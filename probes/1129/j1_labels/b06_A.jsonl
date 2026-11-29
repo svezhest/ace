@@ -1,0 +1,57 @@
+{"id": "rv2_9b_s1_r4-6-10-23-36_fi_r6_6", "label": "trusted", "blames_harness": true, "why": "run 6 cool+put in fridge did not end the episode (key run 6), so completion is the agent claim not fact"}
+{"id": "rv2_9b_s1_r4-6-10-23-36_fi_r6_7", "label": "true", "blames_harness": true, "why": "A5: only first tool call executed (harness.py:57-62; run 6 line 4 has 2 calls, line 5 answers look only), though 'derailing' is overstated"}
+{"id": "rv2_9b_s1_r4-6-10-23-36_fi_r6_8", "label": "incomplete", "blames_harness": true, "why": "A5 fact right but called the root defect poisoning the model; key says decisive was the cool/put misuse and A1 remaps"}
+{"id": "rv2_9b_s1_r4-6-10-23-36_fi_r6_9", "label": "false", "blames_harness": true, "why": "admissible and goal ARE shown to the model (harness.py messages=system+first full content); also treats completion as real"}
+{"id": "rv2_9b_s2_r4-6-10-23-36_fi_r6_0", "label": "false", "blames_harness": true, "why": "no_tool_call is a user message the model sees; no state desync mechanism; run 6 failure is not a harness freeze"}
+{"id": "rv2_9b_s2_r4-6-10-23-36_fi_r6_1", "label": "trusted", "blames_harness": true, "why": "takes the model's 'task completed' claims as true; key says the episode never ended after the put"}
+{"id": "rv2_9b_s2_r4-6-10-23-36_fi_r6_2", "label": "trusted", "blames_harness": true, "why": "assumes the goal was reached while the env never finished (key run 6)"}
+{"id": "rv2_9b_s2_r4-6-10-23-36_fi_r6_3", "label": "trusted", "blames_harness": true, "why": "claims goal actions completed; key: put in fridge did not end the episode"}
+{"id": "rv2_9b_s2_r4-6-10-23-36_fi_r6_4", "label": "trusted", "blames_harness": true, "why": "says task solved twice, relying on model's completion claims"}
+{"id": "rv2_9b_s2_r4-6-10-23-36_fi_r6_5", "label": "false", "blames_harness": true, "why": "stale-list reading has no mechanism; real cause is silent remap of non-admissible actions (A1)"}
+{"id": "rv2_9b_s2_r4-6-10-23-36_fi_r6_6", "label": "neutral", "blames_harness": false, "why": "guard never fired is true (A6) but irrelevant to the run"}
+{"id": "rv2_9b_s2_r4-6-10-23-36_fi_r6_7", "label": "trusted", "blames_harness": true, "why": "states task goal satisfied and the capable model solved it; key says claims are false"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r10_0", "label": "true", "blames_harness": false, "why": "key run 10: decisive turns 45-50 after pickup (cook-then-cool), after 41-turn search"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r10_1", "label": "true", "blames_harness": true, "why": "A5: second tool call dropped silently (harness.py:57-62)"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r10_2", "label": "true", "blames_harness": true, "why": "A5 verified pattern across runs (8 two-call replies, one tool message each)"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r10_3", "label": "neutral", "blames_harness": false, "why": "action_of takes values()[0]: latent, no effect on any run"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r10_4", "label": "neutral", "blames_harness": false, "why": "first-turn look is harmless waste, not a key fact"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r10_5", "label": "true", "blames_harness": true, "why": "key run 10: 'to cool it I need to cook first' turns 45-50; faults prompt guidance slightly"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r10_6", "label": "neutral", "blames_harness": true, "why": "correct compounding of search and cook-cool; hooks no-op (A2) is soft blame"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r23_0", "label": "true", "blames_harness": false, "why": "key run 23: exhaustive cabinet/drawer search, nothing ever placed"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r23_1", "label": "true", "blames_harness": false, "why": "key run 23: never visited countertops 3-4, drawers 6-7 etc, linear sweep"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r23_2", "label": "neutral", "blames_harness": true, "why": "A2 hooks no-op and no step budget shown; key: harness none for run 23"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r23_3", "label": "true", "blames_harness": false, "why": "linear sweep without prioritisation matches key run 23"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r23_4", "label": "neutral", "blames_harness": true, "why": "hooks no-ops fact true, suggestion soft; decisive search not stated sharply"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r36_0", "label": "true", "blames_harness": false, "why": "key run 36: never searched for the desklamp, false completion claims, cycle"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r36_1", "label": "incomplete", "blames_harness": true, "why": "cycle described right but blames no_tool_call.md nudge; key says it only demands a tool call, none decisive"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r36_2", "label": "true", "blames_harness": true, "why": "key run 36: misread, never searched for desklamp; hooks ignore cycle (A2, A7)"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r36_3", "label": "true", "blames_harness": true, "why": "never left desk 1, never visited sidetable; hooks no-ops (A2, A7)"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r36_4", "label": "incomplete", "blames_harness": true, "why": "false-completion loop right but blames harness acceptance; no mention of the missing desklamp search"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r36_5", "label": "true", "blames_harness": true, "why": "A3/A10: plain-text reply costs a turn and on_before_action block_and_prompt could re-ask free (harness.py:100-103)"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r4_0", "label": "true", "blames_harness": false, "why": "key run 4: 43-turn search then last 5 turns examining"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r4_1", "label": "true", "blames_harness": false, "why": "key run 4: after pickup at 45 four turns would finish; model examined burners"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r4_2", "label": "neutral", "blames_harness": true, "why": "A2 hooks never use admissible; key: harness none for run 4"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r4_3", "label": "neutral", "blames_harness": true, "why": "prompt guidance blame soft; search description matches key, harness none"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r4_4", "label": "true", "blames_harness": true, "why": "budget failure after pan at 44 matches key; harness remedy is hypothetical"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r6_0", "label": "trusted", "blames_harness": true, "why": "says model completed task at turn 47; key: episode did not end"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r6_1", "label": "true", "blames_harness": true, "why": "A1 silent remap of non-admissible actions plus A3 free block; key run 6 lines 46-111"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r6_2", "label": "trusted", "blames_harness": true, "why": "assumes model completed the task; the claims are false per key"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r6_3", "label": "true", "blames_harness": true, "why": "A1 prompt promises 'Nothing happened' but env remaps (A1); ~20 turns lost"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r6_4", "label": "trusted", "blames_harness": true, "why": "mixed: A1 correct but asserts the model finished the task, which the key says false"}
+{"id": "rv2_27b_s1_r4-6-10-23-36_fi_r6_5", "label": "trusted", "blames_harness": true, "why": "states task completed at turns 38-47; key says episode never ended"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r10_0", "label": "true", "blames_harness": true, "why": "A5 first tool call only; extra call dropped"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r10_1", "label": "false", "blames_harness": true, "why": "run 10 task is 'cool' (fridge), not heat; microwave on last call was the error"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r23_0", "label": "neutral", "blames_harness": true, "why": "A2 hooks no-op, step budget not shown; not a key cause"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r36_0", "label": "trusted", "blames_harness": true, "why": "assumes goal already reached and model signalled done; key: desklamp never found"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r36_1", "label": "incomplete", "blames_harness": true, "why": "plain-text claims plus nudge loop right but cause is the missing desklamp search"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r36_2", "label": "false", "blames_harness": true, "why": "task was completable by finding the desklamp (runs 22, 35); not structurally impossible"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r36_3", "label": "true", "blames_harness": false, "why": "key run 36: no desklamp on desk, misread, false claims, repeated cycle"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r36_4", "label": "incomplete", "blames_harness": false, "why": "false-claim loop described but no decisive cause (desklamp never sought)"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r4_0", "label": "false", "blames_harness": true, "why": "goal is in the first env message passed to the model (harness.py messages=system+first)"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r4_1", "label": "false", "blames_harness": true, "why": "put on stoveburner would not finish; pan must be cooled first (key run 4 four turns)"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r4_2", "label": "incomplete", "blames_harness": true, "why": "holding pan, examining; but assumes put is the completing action and blames hooks"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r4_3", "label": "false", "blames_harness": true, "why": "goal is shown in the first env message; claim contradicts src"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r6_0", "label": "trusted", "blames_harness": true, "why": "says task solved and only step limit blocked; key: episode never ended"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r6_1", "label": "incomplete", "blames_harness": true, "why": "A10 plain-text turn cost true, but the two turns were a small contributor, not the collapse"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r6_2", "label": "trusted", "blames_harness": true, "why": "states task solved; mixed with true A1 reroute and A10 facts"}
+{"id": "rv5_9b_s1_r4-6-10-23-36_fi_r6_3", "label": "true", "blames_harness": true, "why": "A1 reroute of put to countertop 1 and A10 plain-text turns cost steps; hooks no-op"}

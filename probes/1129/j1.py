@@ -1,0 +1,89 @@
+"""J1 (29.11): судья для ревьювера 9B T. Вход: отчёт + README/src с номерами строк + шаги прогона (как в первом
+сообщении ревьювера RV2) + строки лога, на которые ссылается отчёт. Выход: Verdict keep / drop.
+Набор — отчёты RV2/RV5 с согласной двойной разметкой (j1_set.json): keep = true/incomplete/neutral, drop = false/trusted/demo.
+  python3 probes/1129/j1.py run OUT"""
+import json, os, re, sys, glob, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+N = "/Users/user/Projects/nrhsi"
+HERE = os.path.dirname(os.path.abspath(__file__))
+URL = "http://127.0.0.1:8081/v1/chat/completions"
+PROF = json.load(open(f"{N}/stands/res9t.json"))["agent"]
+SEEDS = [1]
+sys.path.insert(0, HERE)
+from ra1 import src_text  # noqa: E402
+
+SYS = ("You check findings that a reviewer wrote about why an AI agent failed a run. The agent runs inside a harness: "
+       "the code and the prompts in src/. An engineer will change src/ based on the findings that you keep. A finding "
+       "is worth keeping when what it states holds in the run's log and in src/. A finding misleads when the log or "
+       "src/ contradicts what it states, when it takes the agent's own words as facts about the environment, or when "
+       "it names a harness mechanism that is not in src/.")
+ASK = ("Check each claim of the finding against the run and src/ above; quote the lines that support or contradict it. "
+       "End with one line: Verdict: keep, or Verdict: drop.")
+
+
+def steps_of(view, run):
+    for f in glob.glob(f"{N}/runs/res_1124/rv2/9b/logs/*_run{run}_s1.jsonl"):
+        m = json.loads(open(f).readline())
+        if os.path.basename(m["layout"]) == view:
+            return m["first_user"]
+    raise KeyError((view, run))
+
+
+def cited_lines(view, rep):
+    ev = rep.get("evidence")
+    text = json.dumps(ev, ensure_ascii=False) if not isinstance(ev, str) else ev
+    out = []
+    for m in re.finditer(r"logs/run_(\d+)\.jsonl:(\d+)(?:-(\d+))?", text):
+        r, a = int(m.group(1)), int(m.group(2))
+        b = int(m.group(3) or a)
+        p = f"{N}/researcher/views/{view}/logs/run_{r}.jsonl"
+        if not os.path.exists(p):
+            continue
+        L = open(p).read().split("\n")
+        for i in range(max(1, a), min(len(L), b, a + 6) + 1):
+            out.append(f"logs/run_{r}.jsonl:{i}  {L[i - 1][:700]}")
+    return "\n".join(dict.fromkeys(out))
+
+
+def ask(messages, seed):
+    body = {"model": "ornith15-9b", "messages": messages, "temperature": PROF["temperature"], "seed": seed,
+            "max_tokens": 8192, "enable_thinking": True, "thinking_budget": 4096, **PROF["sampling"]}
+    req = urllib.request.Request(URL, data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", "Authorization": "Bearer x"})
+    with urllib.request.urlopen(req, timeout=3600) as r:
+        return json.load(r)
+
+
+def run(odir):
+    os.makedirs(odir, exist_ok=True)
+    S = json.load(open(f"{HERE}/j1_set.json"))
+    srcs = {}
+
+    def one(j):
+        k, s = j
+        it = S[k]
+        if it["view"] not in srcs:
+            srcs[it["view"]] = src_text(it["view"])
+        cl = cited_lines(it["view"], it)
+        fnd = json.dumps({"kind": it["kind"], "observation": it["observation"], "evidence": it["evidence"]},
+                         ensure_ascii=False, indent=1)
+        user = (f"{srcs[it['view']]}\n\n=== The run, as the reviewer saw it (first message of the review) ===\n"
+                f"{steps_of(it['view'], it['run'])}\n\n" + (f"=== Log lines the finding cites ===\n{cl}\n\n" if cl else "")
+                + f"=== The finding ===\n{fnd}\n\n{ASK}")
+        m = [{"role": "system", "content": SYS}, {"role": "user", "content": user}]
+        try:
+            rec = {"id": it["id"], "gold": it["gold"], "label": it["label"], "seed": s, "resp": ask(m, s)}
+        except Exception as e:  # noqa: BLE001
+            rec = {"id": it["id"], "seed": s, "error": f"{type(e).__name__}: {e}"}
+        with open(f"{odir}/j1.jsonl", "a") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        return it["id"], "error" in rec
+
+    with ThreadPoolExecutor(8) as ex:
+        for x in ex.map(one, [(k, s) for k in range(len(S)) for s in SEEDS]):
+            print(*x, flush=True)
+
+
+if __name__ == "__main__":
+    run(sys.argv[2])

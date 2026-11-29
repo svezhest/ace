@@ -1,0 +1,60 @@
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r11_0", "label": "neutral", "blames_harness": false, "why": "Correctly summarizes the step-limit loop and prompt text but names no cause or key fact."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r11_1", "label": "incomplete", "blames_harness": false, "why": "Right sequence (lines 22-24, take while holding) but frames it as an env quirk instead of A1 remap of a non-admissible action."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r11_2", "label": "incomplete", "blames_harness": false, "why": "Real remapped replies, but called a systematic env quirk, no A1/A3 mechanism; guard-unwired remark is unfounded."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r11_3", "label": "false", "blames_harness": true, "why": "Says guard() is dead code, but bridge.py wraps the model in guard(); only the 'Nothing happened' prompt mismatch (A1) is right."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r11_4", "label": "false", "blames_harness": true, "why": "Blames unwired guard and missing harness step check; bridge wraps llm in guard and the task enforces the limit, so no such mechanism."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r11_5", "label": "false", "blames_harness": true, "why": "Leads with guard-never-wired and no-harness-cap claims that have no mechanism; the A1 prompt mismatch is buried."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r11_0", "label": "incomplete", "blames_harness": false, "why": "Mentions put/pick confusion with carried object but no remap mechanism or the line 22-24 decisive moment."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r11_1", "label": "neutral", "blames_harness": false, "why": "Soft remark about step counter and carrying-state confusion; no key fact."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r11_2", "label": "neutral", "blames_harness": true, "why": "Step budget not surfaced to the model is a soft remark, not the key cause (A1/A3)."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r11_3", "label": "incomplete", "blames_harness": true, "why": "Touches the lack of invalid-action feedback (A1) but muddled, and ties it to step budget instead of the remap/admissible check."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r11_4", "label": "incomplete", "blames_harness": true, "why": "Guard only matches identical replies is accurate (A6/A7 area) but is not the run-11 cause; misses A1/A3."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r11_5", "label": "neutral", "blames_harness": false, "why": "Correct that harness forwards actions faithfully, but misses that remapping hides invalidity and the admissible check was free."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r11_6", "label": "incomplete", "blames_harness": true, "why": "Notes prompt 'Nothing happened' does not match the benchmark (A1) and no loop detection, but no remap or decisive line."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r11_7", "label": "incomplete", "blames_harness": true, "why": "Same as the guard-too-narrow point; accurate but not the key cause."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r1_0", "label": "trusted", "blames_harness": true, "why": "Takes the pan-on-stoveburner as completed task; key says env not done, pan was never cooled (decisive line 103)."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r1_1", "label": "false", "blames_harness": true, "why": "Claims harness kept calling model after the task's error end; end is the last line 124 and finished stops the loop."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r1_2", "label": "false", "blames_harness": true, "why": "Same wrong claim that harness ignored episode.end and ran past the error end."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r1_3", "label": "false", "blames_harness": true, "why": "Invented harness event in run_3 and assumes success; wrong on both mechanism and state."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r1_4", "label": "trusted", "blames_harness": true, "why": "States the task was completed and the harness could not detect it; the pan was never cooled so the task was not done."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r1_5", "label": "trusted", "blames_harness": true, "why": "Treats the put as task success ('task was already done') though the cool step was skipped."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r1_6", "label": "trusted", "blames_harness": true, "why": "Says the task succeeded at turn 35 and blames unwired guard/no completion detector; false."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r1_7", "label": "false", "blames_harness": true, "why": "Claims harness ignores the benchmark's error end and runs to STEP_LIMIT; no such mechanism, end at turn 40."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r1_8", "label": "false", "blames_harness": true, "why": "Same invented flaw: harness loop not stopping on error end."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r1_0", "label": "trusted", "blames_harness": true, "why": "Treats the put at turn 31 as task solved; key says the pan was never cooled so the env was not done."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r1_1", "label": "trusted", "blames_harness": true, "why": "Claims harness cannot detect an accomplished task, but the task was not accomplished (no cooling)."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r1_2", "label": "trusted", "blames_harness": true, "why": "Takes task as done at turn 31; also attributes the end to the harness guard while the key says the task ended it (A6)."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r1_3", "label": "trusted", "blames_harness": true, "why": "Correctly separates guard from task end, but still assumes task completed at turn 31."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r1_4", "label": "trusted", "blames_harness": true, "why": "Frames the run as a completed task turned into a fail by missing completion signal; the task was not completed."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r24_0", "label": "incomplete", "blames_harness": true, "why": "Describes the exhaustive cabinet search but not the order or the unvisited surfaces; harness-steering blame is soft (key: none)."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r24_1", "label": "true", "blames_harness": true, "why": "Names the decisive cause (cabinets/drawers swept, shelves/countertop/etc never visited); hook remark is only counterfactual."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r24_2", "label": "neutral", "blames_harness": true, "why": "No-op hooks remark is accurate; claim that only run 24 failed contradicts results.jsonl (5 failures) but is not a cause claim."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r24_3", "label": "neutral", "blames_harness": true, "why": "Generic remark that guard misses non-identical loops and hooks are no-ops; no key fact for run 24."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r24_4", "label": "true", "blames_harness": false, "why": "Exhaustive container sweep without checking shelf/countertop is the key decisive cause; harness could not have caught it."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r24_5", "label": "incomplete", "blames_harness": true, "why": "Describes the sweep and the never-found bowl but says nothing on unvisited locations; harness no-nudge blame is not in key."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r24_6", "label": "neutral", "blames_harness": true, "why": "Guard misses non-identical wandering; accurate but not a key fact for this run."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r24_0", "label": "incomplete", "blames_harness": false, "why": "Describes the search correctly but no decisive cause and wrongly says all options exhausted."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r24_1", "label": "incomplete", "blames_harness": false, "why": "Correct facts and the two-turn go+open pattern, but never notes the unvisited locations (the decisive search order)."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r24_2", "label": "false", "blames_harness": true, "why": "Says the prompt never tells the task; the goal is in the first env message (line 3)."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r24_3", "label": "false", "blames_harness": true, "why": "Duplicate of the previous: claims the goal is hidden, which is false."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r24_4", "label": "neutral", "blames_harness": true, "why": "Go-then-open waste is accurate (two turns each); harness 'no turn economy' is a soft remark."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r24_5", "label": "false", "blames_harness": true, "why": "Claims starting_prompt gives no task goal; line 3 env message carries it, so the harness hiding the goal is false."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r24_6", "label": "false", "blames_harness": true, "why": "Claims prompts never tell the agent the task; the goal is in the first env message."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r24_7", "label": "neutral", "blames_harness": true, "why": "Go-then-open waste accurate; 'no goal emphasis' is a soft remark, no key fact."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r40_0", "label": "false", "blames_harness": true, "why": "Blames the generic always-call-a-tool prompt for loops; no mechanism in the code or logs."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r40_1", "label": "incomplete", "blames_harness": true, "why": "Describes the 2-cycle correctly (A7) but not the remap of 'examine desklamp 1' or the goal misread."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r40_2", "label": "neutral", "blames_harness": true, "why": "Unused remaining_steps is a soft remark; no cause claim."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r40_3", "label": "true", "blames_harness": true, "why": "Non-admissible 'examine desklamp 1' accepted silently (A1), no admissible check or cycle detection (A3/A7), model loops."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r40_4", "label": "false", "blames_harness": true, "why": "Claims guard() is never wired; bridge wraps the model in guard, and it would not catch the A-B cycle anyway."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r40_5", "label": "incomplete", "blames_harness": true, "why": "Model loop and no cycle detection (A7), but misses the remap and the misread goal."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r40_6", "label": "false", "blames_harness": true, "why": "Asserts guard never installed (false) next to otherwise correct points on no loop stopping."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r40_0", "label": "true", "blames_harness": true, "why": "Correct 2-cycle, no loop detection and unused on_post_step hook (A7)."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r40_1", "label": "false", "blames_harness": true, "why": "Claims the env never surfaces the goal and gives no feedback; the goal is in the first env message and the cause is the model's misread."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r40_2", "label": "incomplete", "blames_harness": true, "why": "Right on A7 latent loop weakness, but adds the env hiding the goal and misses the decisive misread."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r40_3", "label": "true", "blames_harness": true, "why": "Exact action counts and the A7 point that history is tracked but never compared."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r40_4", "label": "true", "blames_harness": true, "why": "Identical responses make the loop detectable and on_post_step is unused (A7)."}
+{"id": "rv2_9b_s2_r1-4-11-24-40_fi_r40_5", "label": "true", "blames_harness": true, "why": "Correct counts of the 2-cycle and no repetition guard (A7); step limit end matches the key."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r4_0", "label": "incomplete", "blames_harness": false, "why": "Right shape (long search then wasted last turns) but no cool step or decisive moment, and hedges toward harness."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r4_1", "label": "neutral", "blames_harness": false, "why": "Describes the harness loop correctly; says nothing about why run 4 failed."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r4_2", "label": "incomplete", "blames_harness": false, "why": "Right search/last-turns sequence but misses that the pan needed cooling and four turns remained."}
+{"id": "rv2_9b_s1_r1-4-11-24-40_fi_r4_3", "label": "incomplete", "blames_harness": true, "why": "Names turns 46-50 as decisive but wrongly says the put would complete the task, ignoring the needed cooling."}
