@@ -237,6 +237,9 @@ def _report(run, args, res):
         st["reports_rejected"] += 1
         res["rejected"] = errs
         run.rejected_now += 1
+        # 29.11 (BR2, автор): отказанный report тоже сбрасывает счёт отбивки. Иначе после отказа следующий bash (найти
+        # верный путь) отбит «Not run», а report без него не исправить — столкновение двух отказов.
+        run.since_report = -1
         if run.final_left:
             st["final_rejected"] += 1
             run.pend = True
