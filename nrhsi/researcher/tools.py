@@ -1,6 +1,7 @@
 """Вызовы инструментов: bash, report, note, hypothesis, verdict, finish -> (текст для модели, finish ли).
 res — запись вызова для лога (поля дописываются сюда)."""
 import json
+import os
 import re
 import traceback
 
@@ -199,6 +200,28 @@ def _check(run, cmd):
     return [], {"check": cmd, "check_out": full[:C.CHECK_KEEP]}, shown
 
 
+PATH_ERR = re.compile(r"^'.*': No such file: (\S+)\. Similar: (.+)$", re.S)
+
+
+def _path_fix(errs):
+    """29.11 (BR2): все ошибки — путь, и у каждого пропавшего пути ровно один файл с тем же именем -> отказ, который
+    называет замену утвердительно и одно действие (верно всегда: другие ошибки валидатор перечислил бы). Иначе None.
+    Прежнее «No such file: X. Similar: Y» + справка: путь исправлен в следующем report 11 из 20, так — 15 из 20."""
+    fixes = []
+    for e in errs:
+        m = PATH_ERR.match(e)
+        if not m:
+            return None
+        same = [p.strip() for p in m.group(2).split(",") if os.path.basename(p.strip()) == os.path.basename(m.group(1))]
+        if len(same) != 1:
+            return None
+        fixes.append((m.group(1), same[0]))
+    return ("Error: report not recorded.\n" +
+            "\n".join(f"- evidence path {a} does not exist; the file with that name is {b}." for a, b in fixes) +
+            "\nNothing else in this report is wrong. Send the same report again with the path changed (" +
+            "; ".join(f"{a} -> {b}" for a, b in fixes) + ").")
+
+
 def _report(run, args, res):
     st = run.st
     kind = args.get("kind")
@@ -217,6 +240,9 @@ def _report(run, args, res):
         if run.final_left:
             st["final_rejected"] += 1
             run.pend = True
+        fix = _path_fix(errs)
+        if fix:
+            return fix, False
         hint = ("" if C.EVIDENCE_MODE == "check" else
                 "Each evidence item is free-form text: a short quote with the path of its file, 'path:line', "
                 "'path:start-end' or a path; a path in it must exist in the directory. "
