@@ -1,0 +1,40 @@
+{
+  "g05": [
+    {"claim": "Exact-match loop detection misses loops whose steps alternate between near-identical lines, so the run burns the step budget.", "ids": ["g05f00", "g05f02", "g05f04", "g05f05", "g05f07", "g05f09", "g05f10", "g05f11"]},
+    {"claim": "After the episode is finished the harness keeps running and appends a injected Key instructions block that restates a different task.", "ids": ["g05f01", "g05f03"]},
+    {"claim": "The starting prompt embeds a worked example of a different task (Spotify playlist count) that leaks an answer and misleads the model.", "ids": ["g05f06"]},
+    {"claim": "The harness appends the model's full reply, including prose, into the conversation, doubling token size per turn and growing context.", "ids": ["g05f08"]},
+    {"claim": "The model is never shown how many steps of budget remain, so it cannot reason about wasting steps.", "ids": ["g05f12"]}
+  ],
+  "g06": [
+    {"claim": "The harness treats a benign 'Execution successful' from complete_task as task completion and never verifies that the submitted answer is correct.", "ids": ["g06f00", "g06f01", "g06f02", "g06f03", "g06f05", "g06f08", "g06f09", "g06f13"]},
+    {"claim": "The benchmark verdict reaches the model only after episode.finished is set, or through hooks that return None, so the model never learns its answer was wrong in time to correct it.", "ids": ["g06f06", "g06f10", "g06f11"]},
+    {"claim": "The model submitted the final answer in a wrong type (set, list, then str), which the environment accepted, and the harness has no answer-format validation.", "ids": ["g06f04", "g06f07"]},
+    {"claim": "The model never consulted the complete_task API spec and misread the failed calls as success.", "ids": ["g06f12"]}
+  ],
+  "g07": [
+    {"claim": "The run log stores message content in a nested field, so the transcript must be read from that sub-key.", "ids": ["g07f00", "g07f07"]},
+    {"claim": "The model received the same-code warning from the harness but ignored it and kept regenerating the same loop until the step limit.", "ids": ["g07f01"]},
+    {"claim": "Inline stdout from python -c is not surfaced back to the reviewer in the transcript.", "ids": ["g07f03"]},
+    {"claim": "Exact-match loop detection misses a loop when the model makes small textual variations to the code (whitespace, comments, or one argument) while the output stays the same.", "ids": ["g07f02", "g07f05"]},
+    {"claim": "The code-repetition check compares only the immediately previous step, so a cycle of length greater than one (blocks separated by other steps) is never flagged.", "ids": ["g07f04", "g07f09"]},
+    {"claim": "The model never invoked the action that accomplishes the task (it explored instead), and the harness has no goal check to notice this.", "ids": ["g07f06", "g07f08"]}
+  ],
+  "g08": [
+    {"claim": "Bash output is truncated and a 'Not run: N calls since report' notice blocks commands until a report is made (reviewer tool state).", "ids": ["g08f00"]},
+    {"claim": "The prompt tells the model to use datetime.now() but never imports datetime, so the first call fails with AttributeError and wastes a step.", "ids": ["g08f01"]},
+    {"claim": "Run 13 looks successful in its trajectory yet is graded wrong, suggesting a leftover preamble from a different task in the first lines of the file.", "ids": ["g08f02"]},
+    {"claim": "The instruction slot is absent from the rendered prompt, so the model is always shown the hardcoded Spotify playlist task instead of the assigned Venmo task.", "ids": ["g08f03", "g08f07", "g08f12"]},
+    {"claim": "The prompt contains a long worked example for a different task (Spotify playlist count) that the model must override.", "ids": ["g08f04"]},
+    {"claim": "The template is split at the first USER block (line 29, hardcoded Spotify task), which comes before the {{ instruction }} slot at line 372, so the real task is never bound or shown.", "ids": ["g08f05", "g08f11", "g08f13", "g08f15"]},
+    {"claim": "The walkthrough step summary describes a Venmo task while the actual prompt the model received asks about Spotify, so the summary is unreliable.", "ids": ["g08f06"]},
+    {"claim": "The 20-call summary is truncated, and the failure most likely occurs in calls after 20 that the summary does not show.", "ids": ["g08f08"]},
+    {"claim": "The harness accepts complete_task's Execution successful as the end of the episode and never checks the answer, so an ill-formatted full-sentence answer is submitted unchecked.", "ids": ["g08f09"]},
+    {"claim": "A temporal task's date window (last 7 days, including today) is never checked for semantics, so a wrong window would pass silently.", "ids": ["g08f10"]},
+    {"claim": "The model re-fetches documentation and re-derives data it already has, and exact-match loop detection never flags these productive but redundant steps.", "ids": ["g08f14"]}
+  ],
+  "g09": [
+    {"claim": "The harness loop detection only appends warnings and continues; it never escalates, caps retries, or hard-stops a stuck model, so repetition runs until context is exhausted.", "ids": ["g09f00", "g09f01", "g09f02", "g09f06", "g09f07", "g09f09"]},
+    {"claim": "The task is impossible (no qualifying playlist), but the harness never tells the model this and gives no positive path to abandon the task, so the model repeats instead.", "ids": ["g09f03", "g09f04", "g09f05", "g09f08"]}
+  ]
+}

@@ -1,0 +1,43 @@
+{
+"g15": [
+{"claim": "complete_task accepts only a str answer; set and list fail, and the accepted answer format is not documented in the prompt, so the model found it by trial.", "ids": ["g15f00", "g15f10", "g15f12"]},
+{"claim": "Exact-match loop detection misses retries that change only a line or a conversion, so the model grinds on a wrong answer.", "ids": ["g15f01", "g15f04"]},
+{"claim": "A variable assigned but not printed is invisible to the model, so a later step fails with NameError.", "ids": ["g15f03", "g15f05"]},
+{"claim": "complete_task finishes the episode without validating the answer or checking its correctness.", "ids": ["g15f06", "g15f11"]},
+{"claim": "The instruction slot value is not checked against the prompt text, so a mismatched task goes unnoticed.", "ids": ["g15f02", "g15f07"]},
+{"claim": "Describes the harness structure: first python block only, a warning on multiple blocks, exact-repeat loop detection, and an on_completed verdict hook.", "ids": ["g15f08"]},
+{"claim": "The model solved the stated playlist task, then pivoted to the unfollow instruction because the mismatch was shown to it.", "ids": ["g15f09"]}
+],
+"g16": [
+{"claim": "The first prompt message shows the hardcoded Spotify example task instead of the substituted instruction, anchoring the model to Spotify.", "ids": ["g16f01", "g16f02", "g16f03", "g16f14", "g16f16"]},
+{"claim": "The harness reports only the generic 'The task was marked finished.' and never the correctness verdict, so right and wrong answers look the same.", "ids": ["g16f04", "g16f11", "g16f12", "g16f15"]},
+{"claim": "The model passed a spurious answer (e.g. 'Note updated.') to complete_task on a state-change task that needs no answer, and the grader rejected it.", "ids": ["g16f05", "g16f06", "g16f08", "g16f10", "g16f13", "g16f17"]},
+{"claim": "The model's first step made an invalid call, show_api_descriptions(app_name='simple_note'), instead of exploring the simple_note app.", "ids": ["g16f00"]},
+{"claim": "The runs tool is broken and the raw run log is inconsistent with the summary, so the run cannot be read reliably.", "ids": ["g16f07"]},
+{"claim": "The harness runs the prompt as a multi-step REPL conversation in which the model emits python code that is executed and fed back.", "ids": ["g16f09"]}
+],
+"g17": [
+{"claim": "The model loops on show_note calls with rewritten code and output each step, and the exact-match loop checks never fire, so it runs to the step limit.", "ids": ["g17f00", "g17f01", "g17f02", "g17f03", "g17f10"]},
+{"claim": "The restart line-reuse threshold cannot catch a two-call alternation, so every step is treated as new.", "ids": ["g17f04", "g17f05", "g17f09"]},
+{"claim": "After finding both dinner-share notes, the model never extracts the shares or makes payments and only re-reads the same notes.", "ids": ["g17f06", "g17f07"]},
+{"claim": "The harness relies on the model to stop when told it is repeating, and gives no stronger guarantee against a loop that reshuffles its steps.", "ids": ["g17f08"]}
+],
+"g18": [
+{"claim": "The harness shows a failed step's traceback as an ordinary observation and keeps going, with no stop or guidance, so the model wastes steps.", "ids": ["g18f00", "g18f03", "g18f10", "g18f15"]},
+{"claim": "The code solved the task and the final message matches the run, yet the grader marked it wrong, so executed code and the verdict disagree.", "ids": ["g18f01", "g18f06", "g18f07", "g18f14"]},
+{"claim": "The harness never surfaces the benchmark's correctness verdict; it only says 'The task was marked finished.'", "ids": ["g18f04", "g18f08", "g18f09", "g18f16"]},
+{"claim": "Only the first python block of a reply is executed, and later blocks are silently dropped, so variables from them are lost (run 3 NameError).", "ids": ["g18f05"]},
+{"claim": "Pass/fail verdicts run opposite to the last execute result: run 3 failed with a NameError yet passed, and run 12 succeeded yet failed.", "ids": ["g18f02"]},
+{"claim": "Cross-step variable state (the spotify token) is undefined or fragile, causing NameError and redundant re-login, and the harness does not expose which variables exist.", "ids": ["g18f11", "g18f17"]},
+{"claim": "The model supplied an answer to an action task ('play the least listened song') that needed none, and the prompt does not say which tasks need an answer.", "ids": ["g18f13"]},
+{"claim": "The log mixes two episodes (playlist task then song task) and REPL state carries over between them, contaminating the second task.", "ids": ["g18f12"]}
+],
+"g19": [
+{"claim": "The prompt presents API-doc exploration as a first-class strategy and gives no guidance on when to stop exploring and act.", "ids": ["g19f00", "g19f11"]},
+{"claim": "The model never ran the paging loop and instead looped on show_api_doc calls with truncated api_name values until the step limit.", "ids": ["g19f01", "g19f02"]},
+{"claim": "The model got distracted browsing API docs for nearly every spotify method and burned the 50-step budget without completing the task.", "ids": ["g19f04", "g19f07", "g19f10"]},
+{"claim": "Exact-match loop detection never fires when each step varies a single argument (api_name), so the enumeration is never flagged.", "ids": ["g19f05", "g19f08", "g19f09"]},
+{"claim": "The harness gives no in-loop feedback at all; the only harness message is the step-limit notice at the end of the run.", "ids": ["g19f03"]},
+{"claim": "A static example task line in the template ('How many playlists...') conflicts with the real slot and may pull the model to the wrong task.", "ids": ["g19f06"]}
+]
+}

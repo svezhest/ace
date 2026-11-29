@@ -1,0 +1,48 @@
+{
+"g10": [
+{"claim": "Goal-blind exhaustive exploration burns the step budget, and the harness gives no goal steering or interruption", "ids": ["g10f00", "g10f02", "g10f06", "g10f07", "g10f08"]},
+{"claim": "The model took the pan but never issued the available put action, walked away and ran out of steps", "ids": ["g10f01", "g10f03", "g10f10"]},
+{"claim": "The harness loop ends only on episode.finished and never checks whether the task succeeded", "ids": ["g10f09"]},
+{"claim": "The harness cannot react to the model's reasoning because it lives in the content field and is never parsed", "ids": ["g10f04"]},
+{"claim": "The task text and visible state (pan already on stoveburner 1) invite exploration over goal pursuit", "ids": ["g10f05"]}
+],
+"g11": [
+{"claim": "The harness has no success detection, so the loop keeps calling the model after the goal is done until step limit", "ids": ["g11f03", "g11f04", "g11f12", "g11f13", "g11f17"]},
+{"claim": "The finish_task call is dropped, so the harness never receives the episode-end signal and end_of_episode is unimplemented", "ids": ["g11f00", "g11f09"]},
+{"claim": "The harness processes only the first tool call per reply and silently drops extra calls, desynchronizing the model from the environment", "ids": ["g11f02", "g11f11", "g11f14", "g11f15", "g11f16"]},
+{"claim": "A plain-text reply freezes the harness state, and the no_tool_call message reaches only the history, not the task", "ids": ["g11f01"]},
+{"claim": "The repeat guard only catches exact identical replies, so alternating pointless tool calls never trip it", "ids": ["g11f07"]},
+{"claim": "The model fails to converge and keeps exploring, and the harness has no recovery path or soft cap", "ids": ["g11f05", "g11f06"]},
+{"claim": "The harness never passes the admissible actions to the model and never filters illegal actions", "ids": ["g11f08"]},
+{"claim": "The task's AVAILABLE ACTIONS suffix goes stale and is not reconciled with the actual world state", "ids": ["g11f10"]}
+],
+"g12": [
+{"claim": "Invalid action names get no feedback because the harness corrects only replies that contain no tool call at all", "ids": ["g12f00", "g12f02", "g12f13"]},
+{"claim": "The harness never shows the environment's AVAILABLE ACTIONS list to the model", "ids": ["g12f06", "g12f08", "g12f11"]},
+{"claim": "The guard catches only exact repeated replies, so a model issuing distinct wrong actions is never stopped", "ids": ["g12f07"]},
+{"claim": "The harness drops the task goal from the conversation during prompt construction and action splitting", "ids": ["g12f03"]},
+{"claim": "The model ignored the stated goal and brute-forced the environment; the harness merely failed to counter it", "ids": ["g12f04", "g12f09"]},
+{"claim": "The model misread the goal (heating instead of cooling) and nothing signalled that the action was wrong", "ids": ["g12f10"]},
+{"claim": "The harness gives no goal framing or budget awareness, and re-rendering the action list each step invites rescanning", "ids": ["g12f01"]},
+{"claim": "The remaining step budget is computed but never surfaced to the model", "ids": ["g12f05"]},
+{"claim": "The harness has no detection of repeated no-op actions, so the run burns budget on them", "ids": ["g12f12"]}
+],
+"g13": [
+{"claim": "The starting prompt gives no instruction to prioritize completing the goal or to act on known items before exploring", "ids": ["g13f00", "g13f05", "g13f09"]},
+{"claim": "The model runs an exhaustive search for a second item, opening containers one by one, and the harness does not limit exploration", "ids": ["g13f02", "g13f03", "g13f13"]},
+{"claim": "The model makes one invalid action, never recovers, and the corrective prompt does not steer it back", "ids": ["g13f01", "g13f04", "g13f11"]},
+{"claim": "The harness never checks the action against the admissible set, and its recovery path fires only for user-role messages", "ids": ["g13f06"]},
+{"claim": "All 50 turns were valid tool calls handed to the task with no hooks or blocks, so the failure is pure non-termination", "ids": ["g13f07", "g13f08"]},
+{"claim": "The environment has many containers, which gives the agent more places to search and exhaust its budget", "ids": ["g13f10"]},
+{"claim": "The failure is model behaviour; the harness works, as shown by a near-identical run passing", "ids": ["g13f12"]}
+],
+"g14": [
+{"claim": "The harness has no loop or stagnation detection, and the admissible list stays fixed so the model cycles", "ids": ["g14f00", "g14f14"]},
+{"claim": "Free-text replies are treated as normal turns with an appended prompt, and they consume the step budget", "ids": ["g14f01", "g14f05", "g14f06", "g14f09"]},
+{"claim": "The guard() wrapper is never installed, so the built-in repeated-reply anti-loop is dead code", "ids": ["g14f02"]},
+{"claim": "The harness loop never checks the step limit and keeps calling the model and sending turns after the episode ends", "ids": ["g14f03", "g14f04", "g14f07", "g14f11", "g14f12"]},
+{"claim": "The step budget is the only brake, and hooks and the guard cannot intervene", "ids": ["g14f08"]},
+{"claim": "The model got stuck in a degenerate take/examine/put cycle and then looped on prose", "ids": ["g14f10"]},
+{"claim": "Plain-text replies are not recognized as invalid tool calls, and the appended prompt confuses the model; the root cause is prompt and tool-call design", "ids": ["g14f13"]}
+]
+}
