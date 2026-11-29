@@ -217,3 +217,4 @@ V/P/B/x — верная / правдоподобная (промпт) / шир�
 | J1 | 29.11 | судья ревьювера 9B: keep/drop на 60 размеченных находках | [1129/J1-judge-reviewer.md](1129/J1-judge-reviewer.md) |
 | J2 | 29.11 | 9B сравнивает две находки (40 пар × 2 порядка) | [1129/J2-compare-reviews.md](1129/J2-compare-reviews.md) |
 | BR3 | 29.11 | писатель 9B: сообщение о повторе команды, 4 варианта | [1129/BR3-already-run.md](1129/BR3-already-run.md) |
+| BR2 | 29.11 | ревьювер 9B: отказ report из-за пути, 3 варианта | [1129/BR2-report-path.md](1129/BR2-report-path.md) |
