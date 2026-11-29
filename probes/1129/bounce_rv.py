@@ -17,18 +17,22 @@ PROF = json.load(open("/Users/user/Projects/nrhsi/stands/res9t.json"))["agent"]
 BOUNCE = re.compile(r"^Not run: (\d+) calls since your last report\.")
 SEEDS = [1, 2]
 N_PREFIX = 12
+SERIES = int(os.environ.get("BR_SERIES", "1"))   # BR1b: префикс на k-м подряд полностью отбитом ходе
+PFILE = f"{HERE}/prefixes.json" if SERIES == 1 else f"{HERE}/prefixes_s{SERIES}.json"
 
 
 def is_bounce(shown):
     return bool(BOUNCE.match(str(shown)))
 
 
-def rebuild(path):
-    """-> (messages до конца хода с первой отбивкой, индексы tool-сообщений с отбивкой, сведения)"""
+def rebuild(path, series=1):
+    """-> (messages до конца хода с первой отбивкой, индексы tool-сообщений с отбивкой, сведения).
+    series=k (BR1b): до конца k-го подряд хода, где отбиты все вызовы; индексы — все отбивки префикса."""
     rows = [json.loads(x) for x in open(path)]
     meta = rows[0]
     msgs = [{"role": "system", "content": meta["system"]}, {"role": "user", "content": meta["first_user"]}]
     bash_used = 0
+    allidx, run_len = [], 0
     for r in rows[1:]:
         if r["type"] == "note":
             msgs.append({"role": "user", "content": r["text"]})
@@ -49,8 +53,13 @@ def rebuild(path):
             if is_bounce(out):
                 idx.append((len(msgs), int(BOUNCE.match(out).group(1)), bash_used))
             msgs.append({"role": "tool", "tool_call_id": c["id"], "content": out})
-        if idx:
+        if series == 1 and idx:
             return msgs, idx, {"turn": r["i"], "log": os.path.basename(path), "next_prompt_tokens": None}
+        allidx += idx
+        run_len = run_len + 1 if calls and len(idx) == len(calls) else 0
+        if series > 1 and run_len >= series:
+            return msgs, allidx, {"turn": r["i"], "log": os.path.basename(path), "next_prompt_tokens": None,
+                                  "series": run_len}
     return None
 
 
@@ -111,7 +120,7 @@ def build():
     for v, fs in sorted(by_view.items()):
         got = 0
         for f in random.sample(fs, len(fs)):
-            rb = rebuild(f)
+            rb = rebuild(f, SERIES)
             key = rb and json.dumps(rb[0], ensure_ascii=False)
             if rb and got < 3 and key not in seen:
                 seen.add(key); got += 1
@@ -122,7 +131,7 @@ def build():
                 info["chars"] = sum(len(json.dumps(x, ensure_ascii=False)) for x in msgs)
                 info["bounces"] = len(idx)
                 out.append({"info": info, "messages": msgs, "idx": idx})
-    json.dump(out, open(f"{HERE}/prefixes.json", "w"), ensure_ascii=False)
+    json.dump(out, open(PFILE, "w"), ensure_ascii=False)
     for p in out:
         print(p["info"])
     print(len(out), "prefixes")
@@ -130,7 +139,7 @@ def build():
 
 def run(odir, vars_=None):
     os.makedirs(odir, exist_ok=True)
-    pre = json.load(open(f"{HERE}/prefixes.json"))
+    pre = json.load(open(PFILE))
     jobs = [(v, k, s) for v in (vars_ or VARS) for k in range(len(pre)) for s in SEEDS]
 
     def one(j):
