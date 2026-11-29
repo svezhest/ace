@@ -14,10 +14,13 @@ sys.path.insert(0, HERE)
 from ra1 import src_text  # noqa: E402
 
 SYS = ("You check findings that a reviewer wrote about why an AI agent failed a run. The agent runs inside a harness: "
-       "the code and the prompts in src/. An engineer will change src/ based on the findings that you keep. A finding "
-       "is worth keeping when what it states holds in the run's log and in src/. A finding misleads when the log or "
-       "src/ contradicts what it states, when it takes the agent's own words as facts about the environment, or when "
-       "it names a harness mechanism that is not in src/.")
+       "the code and the prompts in src/. The findings go to an engineer who decides whether and what to change in "
+       "src/. Keep a finding when its main claim holds in the run's log and in src/: a correct account of how the "
+       "harness contributed, with a mechanism that is in src/, or a correct account of the agent's own mistakes (the "
+       "engineer needs this too, so as not to change src/ for nothing). Wrong counts or line numbers that do not change "
+       "the main claim do not make a finding misleading. Drop a finding when its main claim misleads: the log or src/ "
+       "contradicts it, it takes the agent's own words as facts about the environment, or it names a harness cause "
+       "that has no mechanism in src/.")
 ASK = ("Check each claim of the finding against the run and src/ above; quote the lines that support or contradict it. "
        "End with one line: Verdict: keep, or Verdict: drop.")
 
