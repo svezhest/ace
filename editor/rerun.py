@@ -496,8 +496,10 @@ def event_text(d, first):
         return (f"In the log the harness {w['ran']} and the model got {w['got']}: {old}. Now the harness "
                 f"{w['norun']}. The model gets this message instead: {new}")
     if c == "reworded":
-        return (f"The harness does the same as in the log: in the log it also {w['norun_log']}. Only the text of its "
-                f"message is different. In the log: {said(d['old'][0], 300)} Now: {new}")
+        # 29.11 (BR8): прежнее «in the log it also did not send this action» в ALF ложно — ответ без вызова уходит задаче
+        # (bridge send) до сообщения харнесса; исполнение здесь не сравнивается, поэтому о нём ничего не утверждаем
+        return (f"Here only the text of the harness's message to the model is different. "
+                f"In the log: {said(d['old'][0], 300)} Now: {new}")
     if c == "reworded_after":
         return (f"{w['done']} as in the log. The message the harness gives the model after it is different. "
                 f"In the log: {said(d['old'][0], 300)} Now: {new}")
