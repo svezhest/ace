@@ -8,7 +8,7 @@ N = "/Users/user/Projects/nrhsi"
 HERE = os.path.dirname(os.path.abspath(__file__))
 URL = "http://127.0.0.1:8081/v1/chat/completions"
 PROF = json.load(open(f"{N}/stands/res9t.json"))["agent"]
-SEEDS = [1, 2, 3]
+SEEDS = [1, 2]
 # вид, run, вклад харнесса по ключу (RV2 labels-9b.md)
 CASES = [("r1-4-11-24-40_final_s7_r3alf_final", r, r in (11, 40)) for r in (1, 4, 11, 24, 40)] + \
         [("r4-6-10-23-36_final_s9_r5alf_chk", r, False) for r in (6, 10, 23, 36)] + \
