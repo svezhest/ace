@@ -18,6 +18,10 @@
   цель вместо запрета; явно и буквально — что было, что стало, полным предложением.
 
 ## Своё
+- **Назвать правило, а не только следствие (BR1b, 29.11).** «Not run: N calls since your last report» на серии 9B
+  толкует как rate limit (3 из 24) и снова шлёт bash (13 из 24); «bash is paused after N tool calls in a row without a
+  report call … then send this command again: it will run» — 0 неверных прочтений, bash 3 из 24. На первой
+  отбивке разницы почти нет — мерить надо там, где отбивка повторяется.
 - **Слова, похожие на кэш, читаются как кэш (BR3, 29.11).** «This command was already run … prints the same as there»
   9B называет «caching» (2 из 20); пометка в скобках «[the same command as tool call N; no file has changed, so the
   output is the same]» — 0 из 20. Наклон, не доказательство.
