@@ -29,8 +29,8 @@ def main(role):
         for j, t in enumerate(T):
             for k, res in enumerate(t.get('results') or []):
                 sh = res.get('shown') or ''
-                if sh == '(= output_head)':
-                    sh = res.get('output_head') or ''
+                if sh == '(= output_head)' and res.get('output_head'):
+                    sh = res['output_head']
                 for code, p in pats.items():
                     if not re.search(p, sh):
                         continue
