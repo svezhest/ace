@@ -246,13 +246,16 @@ def run_bash(cmd, root, prof, info=None):
             return False, f"Error: {e}"
         if bodies:
             info["heredoc"] = True
-    err = K.check_command(cmd, parsed, pipeamp)
+    abs_scratch = []
+    err = K.check_command(cmd, parsed, pipeamp, abs_scratch)
     info.update(parsed=parsed, notes=[], capped=False, timed_out=False, pid=None, rc=None)
     if err:
         return False, f"Error: {err}"
     run = cmd
-    for j in reversed(pipeamp):
-        run = run[:j] + " 2>&1 |" + run[j + 2:]
+    # |& -> 2>&1 | (bash 3.2); > /scratch/x -> > "$__R"/scratch/x (01.12, BR9: «/» — корень вида, $__R — из пролога)
+    edits = [(j, 2, " 2>&1 |") for j in pipeamp] + [(j, 0, '"$__R"') for j in abs_scratch]
+    for j, n, t in sorted(edits, reverse=True):
+        run = run[:j] + t + run[j + n:]
     deadline = time.monotonic() + C.CMD_TIMEOUT
     env = {"PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8", "HOME": root, "PYTHONHASHSEED": "0"}   # 6.11: порядок set/dict str одинаков
     if C.PYTHON or C.RUNS_TOOL:
@@ -279,8 +282,10 @@ def run_bash(cmd, root, prof, info=None):
         p.stderr.close()
     info.update(rc=rc, capped=capped, timed_out=timed)
     if timed:
+        # 01.12 (BR9): после этого отказа 9B ставила `timeout 25 …` и получала второй отказ (2 из 4) — факт, без совета
         return False, (f"Error: the command did not end within {C.CMD_TIMEOUT}s and was stopped (a search over many "
-                       "files, or a program that does not end).")
+                       "files, or a program that does not end). There is no timeout program here: every command "
+                       f"is stopped after {C.CMD_TIMEOUT}s.")
     out = out.decode("utf-8", "replace")
     out, er = root_paths(out, root), root_paths(er.decode("utf-8", "replace"), root)
     er = N.XARGS_PIPE_RE.sub("", er)                      # ... | xargs ... | head: xargs жалуется на закрытый пайп
