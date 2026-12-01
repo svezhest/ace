@@ -39,7 +39,7 @@ def gate(run, name_, res):
         run.nudge_prev = False
         return None
     st["nudge_rejected"] = st.get("nudge_rejected", 0) + 1
-    charged = C.BOUNCE_CHARGE == "all" or run.nudge_prev   # "repeat": первый отказ серии бесплатен, повторы тратят bash
+    charged = C.BOUNCE_CHARGE == "all" or (C.BOUNCE_CHARGE == "repeat" and run.nudge_prev)   # "repeat": первый бесплатен; "none" — ни один
     if charged:
         st["bash_calls"] += 1
     if kind == "bounce":

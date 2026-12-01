@@ -242,7 +242,7 @@ def run_bash(cmd, root, prof, info=None):
         try:
             cmd, bodies = K.lift_heredocs(cmd)
         except K._Deny as e:
-            info.update(parsed=parsed, notes=[], capped=False, timed_out=False, pid=None, rc=None)
+            info.update(parsed=parsed, notes=[], capped=False, timed_out=False, pid=None, rc=None, not_run=True)
             return False, f"Error: {e}"
         if bodies:
             info["heredoc"] = True
@@ -250,6 +250,7 @@ def run_bash(cmd, root, prof, info=None):
     err = K.check_command(cmd, parsed, pipeamp, abs_scratch)
     info.update(parsed=parsed, notes=[], capped=False, timed_out=False, pid=None, rc=None)
     if err:
+        info["not_run"] = True
         return False, f"Error: {err}"
     run = cmd
     # |& -> 2>&1 | (bash 3.2); > /scratch/x -> > "$__R"/scratch/x (01.12, BR9: «/» — корень вида, $__R — из пролога)

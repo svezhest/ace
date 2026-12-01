@@ -22,7 +22,7 @@ def call(run, name_, raw, res, said):
                 and len((said or "").strip()) < C.SAY_FIRST):
             st["say_rejected"] = st.get("say_rejected", 0) + 1
             res["say_rejected"] = True
-            st["bash_calls"] += 1                 # 31.10: отказ тратит вызов, иначе петля без конца (r4app_say)
+            # 01.12 (LIM): отказ не тратит bash; петлю отказов обрывает STEP_BUDGET
             return P.SAY_MSG, False
         refused = NG.gate(run, name_, res)
         if refused:
@@ -103,7 +103,6 @@ def _bash(run, args, res):
         res["format_fail"] = "bash_over_limit"
         return (f"Error: all {C.BASH_LIMIT} bash calls are used; this command was not run. Record your findings "
                 "with report, then call finish."), False
-    st["bash_calls"] += 1
     cmd = args.get("command")
     if not isinstance(cmd, str) or not cmd.strip():
         return _missing(run, res, "Error: bash needs a 'command' string.")
@@ -114,6 +113,10 @@ def _bash(run, args, res):
     st["bash"] += 1
     run.seen_cmds[key] = (st["tool_calls"], len(run.messages))
     ok, out, full, info, tr = S.bash_output(cmd, run.root, run.prof)
+    # 01.12 (LIM): лимит bash — по исполненным командам; отказ разбора, повтор, пустая команда, отбивка его не тратят
+    # (RV2 9B: 21 из 40 сессий упёрлись в 40, из них медиана 14 отбитых)
+    if not info.get("not_run"):
+        st["bash_calls"] += 1
     if not ok:
         st["denied"] += 1
     else:

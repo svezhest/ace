@@ -33,7 +33,7 @@ STEP_WARN = 85
 REMIND_EVERY = None      # A2: напоминание выключено (было 15); дневник — nudge.py
 BOUNCE_AFTER = None      # 31.10 (nudge): после стольких вызовов без report bash не исполняется
 DRAFT_AT = None          # 31.10 (nudge): предотчёт на этих номерах bash, напр. [15, 30]
-BOUNCE_CHARGE = "all"    # 1.11 (nudge): "all" — каждый отказ тратит вызов bash; "repeat" — только повторный подряд
+BOUNCE_CHARGE = "all"    # 1.11 (nudge): "all" — каждый отказ тратит вызов bash; "repeat" — только повторный подряд; "none" — ни один
 BOUNCE_TEXT = "long"     # 1.11 (nudge): "terse" — отказ отбивки одной строкой «Not run: N calls since your last report.»
 FINAL_TURNS = 4          # после бюджета/контекста — ходы только с report/finish (S1: 2 -> 4)
 BASH_LIMIT = None        # A1: после стольких вызовов bash (все, вкл. повторы и отказы) — финальная фаза; None — нет
@@ -91,7 +91,9 @@ POLICIES = {
     "edge_notes": {"CLEAR_AT": 55000, "CLEAR_TO": 32000, "WARN_AT": None, "HARD_AT": 58000, "NOTES": True},
     "compact": {"COMPACT": True, "CLEAR_AT": 45000, "WARN_AT": None, "HARD_AT": 58000},
     # 29.10: без очистки и сжатия, финал по окну на 52K, лимит bash 40; STEP_* и WARN_AT — как в сессиях A1-40
-    "final": {"CLEAR_AT": None, "WARN_AT": None, "HARD_AT": 52000, "BASH_LIMIT": 40, "FINAL_FIX_TURNS": 2,
+    # 01.12 (LIM): HARD_AT 52k -> 90k, BASH_LIMIT 40 -> 60, отбивки не тратят bash (BOUNCE_CHARGE none)
+    "final": {"CLEAR_AT": None, "WARN_AT": None, "HARD_AT": 90000, "BASH_LIMIT": 60, "FINAL_FIX_TURNS": 2,
+              "BOUNCE_CHARGE": "none",
               "EVIDENCE_MODE": "free", "STEP_BUDGET": 300, "STEP_WARN": 285,
               "PYTHON": True, "RUNS_TOOL": True, "REPEAT_STOP": 3, "FINAL_MSG": FINAL_MSG_TEXT, "SCRATCH": True,
               "BOUNCE_AFTER": 5},   # 31.10: дневник — отбивка (лестница: включилась только она)
