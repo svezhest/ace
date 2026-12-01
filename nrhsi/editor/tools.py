@@ -72,4 +72,4 @@ def do_call(run, name, raw, res):
     run.st["bad_call"] += 1
     res["format_fail"] = "unknown_tool"
     names = [t["function"]["name"] for t in run.offered()]
-    return f"Error: unknown tool '{name}'. Tools: {', '.join(names)}.", False
+    return f"Error: unknown tool '{name}'. Tools: {', '.join(names)}.{F.program_hint(name, names)}", False

@@ -2,6 +2,7 @@
 import os
 import re
 import shlex
+import shutil
 
 from . import cfg as C
 from . import prompt as P
@@ -11,7 +12,8 @@ class _Deny(Exception):
     pass
 
 
-READONLY_MSG_BASE = ("the directory is read-only and nothing can be written (no files, no /tmp); "
+# 01.12 (BR9): «the directory is read-only» 9B читала как «только /tmp» и писала в рабочую папку (2 из 10)
+READONLY_MSG_BASE = ("nothing can be written anywhere here, neither in the working directory nor in /tmp; "
                      "print results to stdout instead and narrow them with grep, head or sed -n")
 
 
@@ -79,10 +81,14 @@ NO_SUBST_MSG = ("command substitution inside ${...} or $((...)) is not supported
 
 
 def _in_scratch(target):
-    """Цель перенаправления — относительный путь внутрь scratch/ (из корня или через ..)."""
+    """Цель перенаправления — путь внутрь scratch/: относительный (из корня или через ..) или от «/» вида
+    (01.12, BR9: «/» — корень вида, /scratch/x — тот же scratch/x; bash получит "$__R"/scratch/x)."""
     t = target.strip("'\"")
-    if not t or t.startswith("/") or "$" in t or "`" in t:
+    if not t or "$" in t or "`" in t:
         return False
+    if t.startswith("/"):
+        parts = os.path.normpath(t).split("/")[1:]
+        return len(parts) >= 2 and parts[0] == C.SCRATCH_DIR
     parts = os.path.normpath(t).split("/")
     while parts and parts[0] == "..":
         parts = parts[1:]
@@ -92,6 +98,73 @@ def _in_scratch(target):
 def _cmd_pos(cur):
     """Начало простой команды: до сих пор в ней только ключевые слова (if, while, do, ! ...)."""
     return all(w in C.KEYWORDS for w in "".join(cur).split())
+
+
+WORD_END = " \t\n;|&()<>"
+
+
+def _word_at(s, i, w):
+    """В s[i:] стоит отдельное слово w."""
+    return (s.startswith(w, i) and (i + len(w) == len(s) or s[i + len(w)] in WORD_END)
+            and (i == 0 or s[i - 1] in WORD_END))
+
+
+FN_RE = re.compile(r"function[ \t]+([A-Za-z_]\w*)(?:[ \t]*\([ \t]*\))?|([A-Za-z_]\w*)[ \t]*\([ \t]*\)")
+# встроенные команды и ключевые слова bash 3.2: имя функции не может их подменять
+SHELL_NAMES = set("""alias bg bind break builtin caller case cd command compgen complete continue declare dirs disown do
+done echo elif else enable esac eval exec exit export false fc fg fi for function getopts hash help history if in jobs
+kill let local logout popd printf pushd pwd read readonly return select set shift shopt source suspend test then time
+times trap true type typeset ulimit umask unalias unset until wait while""".split()) | {".", ":", "[", "[[", "]]", "{", "}", "!"}
+
+
+def _fn_name_err(name):
+    """01.12 (BR9): своя функция в команде разрешена, если её имя не подменяет программу или команду оболочки:
+    иначе вызов «name» при неисполненном определении (if false; then perl(){ :; }; fi; perl …) обошёл бы белый список."""
+    if name in ("report", "finish"):
+        return (f"'{name}' is a separate tool, not a shell command: call the {name} tool directly instead of bash"
+                + (", e.g. " + P.REPORT_EXAMPLE if name == "report" else "") + ".")
+    if (name in C.ALLOWED or name in C.WRITE_PROGS or name in SHELL_NAMES
+            or shutil.which(name, path=f"{C.BIN}:/usr/bin:/bin")):
+        return (f"a function cannot be named '{name}' here: that name is already a program or a shell command; "
+                "choose another name")
+    return None
+
+
+def _pattern_end(s, i):
+    """Шаблон ветки case с позиции i (необязательная '(' в начале) -> индекс после ')'. Подстановку внутри не пускаем."""
+    if s[i] == "(":
+        i += 1
+    while i < len(s):
+        c = s[i]
+        if c == "\\":
+            i += 2
+        elif c == "'":
+            j = s.find("'", i + 1)
+            if j < 0:
+                raise _Deny("unbalanced quotes")
+            i = j + 1
+        elif c == '"':
+            i += 1
+            while i < len(s) and s[i] != '"':
+                if s[i] == "`" or s.startswith("$(", i):
+                    raise _Deny(CASE_SUBST_MSG)
+                i += 2 if s[i] == "\\" else 1
+            if i >= len(s):
+                raise _Deny("unbalanced quotes")
+            i += 1
+        elif c == "`" or s.startswith("$(", i):
+            raise _Deny(CASE_SUBST_MSG)
+        elif c == ")":
+            return i + 1
+        elif c in ";&<>":
+            break
+        else:
+            i += 1
+    raise _Deny("a case pattern must end with ')', e.g. case \"$x\" in a*) echo yes;; *) echo no;; esac")
+
+
+FN_BUILTINS = {"local", "shift", "return"}      # в своих функциях: переменные и аргументы, ничего не запускают
+CASE_SUBST_MSG = "command substitution in a case pattern is not supported; assign it to a variable first: v=$(...)"
 
 
 def _arith_end(s, i):
@@ -105,16 +178,29 @@ def _arith_end(s, i):
     return j + 2
 
 
-def _scan(s, i, close, segs, meta=None, pipeamp=None, depth=0, hd=None):
+def _scan(s, i, close, segs, meta=None, pipeamp=None, depth=0, hd=None, abs_scratch=None):
     """Разбор командной строки с кавычками. Режет на простые команды (segs); подстановки $(...), `...` и <(...)
     разбираются рекурсивно как отдельные команды, на их месте остаётся слово X. meta (v3): на каждую простую
     команду {piped: вход из пайпа, procsub: есть <(...), redir_in: есть '<'}. -> индекс после close.
-    v3c: вложенность не глубже MAX_DEPTH (иначе RecursionError ронял харнесс)."""
+    v3c: вложенность не глубже MAX_DEPTH (иначе RecursionError ронял харнесс).
+    01.12 (BR9): case … esac (шаблоны не исполняются), свои функции (meta fndef), < <(...) как источник ввода,
+    запись в /scratch/… (позиция цели -> abs_scratch), у команд из `...` в meta — текст между обратными кавычками (bq)."""
     if depth > C.MAX_DEPTH:
         raise _Deny(f"command substitutions are nested more than {C.MAX_DEPTH} levels deep")
     cur = []
     st = {"piped": False, "procsub": False, "redir_in": False}
     dbl = False                                         # внутри [[ ... ]]: < > && || ( ) | — операторы теста
+    case_depth, case_hdr, case_pat = 0, False, False    # открытые case; читается «case WORD in»; ждём шаблон ветки
+    rec = (pipeamp, depth + 1, hd, abs_scratch)
+
+    def sub(j, close_, bq=False):
+        """Подстановка с позиции j до close_ -> индекс после неё; у команд из `...` — их текст в meta."""
+        n0 = len(meta) if meta is not None else 0
+        k = _scan(s, j, close_, segs, meta, rec[0], rec[1], rec[2], rec[3])
+        if bq and meta is not None:
+            for x in meta[n0:]:
+                x.setdefault("bq", s[j:k - 1])
+        return k
 
     def cut(piped_next=False):
         segs.append("".join(cur))
@@ -125,7 +211,24 @@ def _scan(s, i, close, segs, meta=None, pipeamp=None, depth=0, hd=None):
 
     while i < len(s):
         c = s[i]
-        if close and not dbl and s.startswith(close, i):
+        if case_pat:
+            if c in " \t\n":
+                i += 1
+            elif _word_at(s, i, "esac"):
+                case_pat, case_depth = False, case_depth - 1
+                i += 4
+            else:
+                i = _pattern_end(s, i)
+                case_pat = False
+            continue
+        if case_hdr and c in " \t\n;":
+            ws = "".join(cur).split()
+            if len(ws) >= 3 and ws[-1] == "in":
+                cut()
+                case_hdr, case_pat, case_depth = False, True, case_depth + 1
+                i += 1
+                continue
+        if close and not dbl and s.startswith(close, i) and not (close == ")" and case_depth):
             cut()
             return i + len(close)
         if c == "\\":
@@ -154,10 +257,10 @@ def _scan(s, i, close, segs, meta=None, pipeamp=None, depth=0, hd=None):
                     i = _arith_end(s, i + 1)
                     buf.append("0")
                 elif s.startswith("$(", i):
-                    i = _scan(s, i + 2, ")", segs, meta, pipeamp, depth + 1, hd)
+                    i = sub(i + 2, ")")
                     buf.append("X")
                 elif s[i] == "`":
-                    i = _scan(s, i + 1, "`", segs, meta, pipeamp, depth + 1, hd)
+                    i = sub(i + 1, "`", bq=True)
                     buf.append("X")
                 else:
                     buf.append(s[i])
@@ -167,10 +270,10 @@ def _scan(s, i, close, segs, meta=None, pipeamp=None, depth=0, hd=None):
             i = _arith_end(s, i + 1)
             cur.append("0")
         elif s.startswith("$(", i):
-            i = _scan(s, i + 2, ")", segs, meta, pipeamp, depth + 1, hd)
+            i = sub(i + 2, ")")
             cur.append("X")
         elif c == "`":
-            i = _scan(s, i + 1, "`", segs, meta, pipeamp, depth + 1, hd)
+            i = sub(i + 1, "`", bq=True)
             cur.append("X")
         elif s.startswith("${", i):
             j = s.find("}", i)
@@ -217,7 +320,7 @@ def _scan(s, i, close, segs, meta=None, pipeamp=None, depth=0, hd=None):
             raise _Deny(HEREDOC_MSG if C.PYTHON else
                         "here-documents (<<) are not supported; pass text with echo or printf through a pipe")
         elif s.startswith("<(", i):
-            i = _scan(s, i + 2, ")", segs, meta, pipeamp, depth + 1, hd)   # v3: подстановка процесса — команда проверяется
+            i = sub(i + 2, ")")                             # v3: подстановка процесса — команда проверяется
             cur.append("X")
             st["procsub"] = True
         elif s.startswith(">(", i):
@@ -228,6 +331,11 @@ def _scan(s, i, close, segs, meta=None, pipeamp=None, depth=0, hd=None):
                 cur.pop()
             m = re.match(r"(&>>?|>>?&?|<&?)\s*([^\s|;&<>()]*)", s[i:])
             op, target = m.group(1), m.group(2)
+            if op == "<" and not target and s.startswith("<(", i + m.end()):
+                st["redir_in"] = True                       # 01.12 (BR9): done < <(cmd) — ввод из подстановки процесса
+                i = sub(i + m.end() + 2, ")")
+                cur.append(" ")
+                continue
             if op.startswith("<"):
                 st["redir_in"] = True                       # чтение из файла: можно
             elif target == "/dev/null" or (op.endswith("&") and target.isdigit()) or op == ">&" and target.isdigit():
@@ -235,11 +343,36 @@ def _scan(s, i, close, segs, meta=None, pipeamp=None, depth=0, hd=None):
             elif op == ">" and target.startswith("&") and target[1:].isdigit():
                 pass
             elif C.SCRATCH and _in_scratch(target):
+                if target.strip("'\"").startswith("/") and abs_scratch is not None:
+                    abs_scratch.append(i + m.start(2))      # /scratch/x -> "$__R"/scratch/x (run_bash)
                 pass                                        # запись держит песочница: только каталог scratch/
             else:
                 raise _Deny(f"'{op}{target}': {readonly_msg()}")
             cur.append(" ")
             i += m.end()
+        elif case_depth and (s.startswith(";;", i) or s.startswith(";&", i)):
+            cut()                                           # конец ветки case: дальше шаблон или esac
+            i += 3 if s.startswith(";;&", i) else 2
+            case_pat = True
+        elif case_depth and _cmd_pos(cur) and _word_at(s, i, "esac"):
+            cut()                                           # esac после последней ветки без ;;
+            case_depth -= 1
+            i += 4
+        elif not case_hdr and _cmd_pos(cur) and _word_at(s, i, "case"):
+            cur.append("case")
+            case_hdr = True
+            i += 4
+        elif _cmd_pos(cur) and FN_RE.match(s, i) and (i == 0 or s[i - 1] in WORD_END):
+            m = FN_RE.match(s, i)
+            name = m.group(1) or m.group(2)
+            err = _fn_name_err(name)
+            if err:
+                raise _Deny(err)
+            cut()
+            segs.append("")
+            if meta is not None:
+                meta.append({"piped": False, "procsub": False, "redir_in": False, "fndef": name})
+            i = m.end()
         elif c == "#" and (i == 0 or s[i - 1] in " \t\n;|&("):
             j = s.find("\n", i)                             # комментарий оболочки — до конца строки
             i = len(s) if j < 0 else j
@@ -276,6 +409,8 @@ def _scan(s, i, close, segs, meta=None, pipeamp=None, depth=0, hd=None):
         raise _Deny(f"unbalanced '{'$(' if close == ')' else close}'")
     if dbl:
         raise _Deny("unbalanced '[['")
+    if case_depth or case_hdr:
+        raise _Deny("unbalanced 'case': it must end with esac")
     cut()
     return i
 
@@ -400,7 +535,21 @@ def _check_words(w, m, via_xargs=False):
     return None
 
 
-def check_command(cmd, parsed=None, pipeamp=None):
+def _bq_msg(text, p):
+    """01.12 (BR9): «'pythonn' is not allowed» о ``` внутри "…" 9B читала как «нужен python3», «нельзя ?: в regex»…
+    Правило + состояние + верные всегда способы, без готовой правки."""
+    t = " ".join(text.split())
+    t = t if len(t) <= 60 else t[:57] + "..."
+    return (f"bash runs the text between backticks as a command, also inside double quotes: here `{t}` would run, "
+            f"and '{p}' is not a program from the list. Backticks are plain characters inside single quotes"
+            + (" and in a here-document with a quoted word (python3 - <<'EOF' ... EOF)." if C.PYTHON else "."))
+
+
+SUBST_CMD_MSG = ("the output of $(...) or `...` cannot be run as a command here; "
+                 "run the program by its name, e.g. cat FILE, not $(echo cat) FILE")
+
+
+def check_command(cmd, parsed=None, pipeamp=None, abs_scratch=None):
     """Проверка командной строки: каждая простая команда (в т.ч. внутри $(...), <(...), циклов, if/while и после
     xargs) — из белого списка. Безопасность держит sandbox-exec (запись, сеть, чтение вне вида); белый список не
     даёт запустить интерпретатор/eval. parsed (v3) <- [(слова, meta)] для подсказок. -> текст ошибки или None."""
@@ -414,15 +563,27 @@ def check_command(cmd, parsed=None, pipeamp=None):
         return f"the command is {len(cmd)} characters long; the limit is {C.MAX_CMD}. Split it into shorter commands"
     segs, meta = [], []
     try:
-        _scan(cmd, 0, None, segs, meta, pipeamp)
+        _scan(cmd, 0, None, segs, meta, pipeamp, abs_scratch=abs_scratch)
     except _Deny as e:
         return str(e)
+    fns = set()
     for s, m in zip(segs, meta):
+        if m.get("fndef"):
+            fns.add(m["fndef"])
+            continue
         try:
             w = _strip_kw(shlex.split(s))
         except ValueError as e:
             return f"cannot parse: {e}"
         if not w:
+            continue
+        if w[0] == "case":
+            if len(w) != 3 or w[2] != "in":
+                return "case must look like: case \"$x\" in a*) echo yes;; *) echo no;; esac"
+            continue
+        if w[0] in fns or (fns and w[0] in FN_BUILTINS):
+            if parsed is not None:
+                parsed.append((w, m))
             continue
         if parsed is not None:
             parsed.append((w, m))
@@ -432,5 +593,9 @@ def check_command(cmd, parsed=None, pipeamp=None):
             continue
         err = _check_words(w, m)
         if err:
+            if err.startswith(f"'{w[0]}' is not allowed") and m.get("bq") is not None:
+                return _bq_msg(m["bq"], w[0])
+            if err.startswith("'X' is not allowed"):
+                return SUBST_CMD_MSG
             return err
     return None
