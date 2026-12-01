@@ -3,7 +3,8 @@
   - src/ рабочей копии в начале — механическое 3-way слияние a и b от общего предка (git merge-file; при конфликте —
     с маркерами); tests/orig_src — предок;
   - первое сообщение — оба наблюдения, diff a и diff b против предка, что слияние дало, и задача свести;
-  - check — оценщик по каждому наблюдению отдельно (тот же review.review с REVIEW_OBS = наблюдение); Ok — оба Ok.
+  - check — оценщик (тот же review.review), во входе оба наблюдения (obs_ab.txt); v0 с вызовом на каждое наблюдение
+    отдельно остановлен: оценщик a считал правку b непрошеной поломкой.
 Запуск из nrhsi-wc: python3 THIS --a TAG_A --b TAG_B --obs-a F --obs-b F --diffs DIR <args cli без --input-text>.
 --check-only: без сессии, только оценщик на механическом слиянии (база сравнения)."""
 import argparse, json, os, shutil, subprocess, sys, tempfile
@@ -58,31 +59,29 @@ WK.build_work = build_work
 _review = RV.review
 
 
+def obs_text(p):
+    return RV._obs(p).strip()
+
+
+def obs_both():
+    """Оба наблюдения одним входом оценщика (v0 01.12: по отдельности оценщик a считал правку b непрошеной поломкой)."""
+    path = f"{C.HERE}/obs_ab.txt"
+    if not os.path.exists(path):
+        os.makedirs(C.HERE, exist_ok=True)
+        open(path, "w").write("Two observations; the change is meant to fix both.\n\n# Observation 1\n\n" + obs_text(S.obs_a)
+                              + "\n\n# Observation 2\n\n" + obs_text(S.obs_b) + "\n")
+    return path
+
+
 def review(run):
-    """Оценщик по каждому наблюдению; Ok — только если оба Ok. Ответы — как есть, с меткой наблюдения."""
-    oks, texts, recs = [], [], []
-    for name, obs in (("a", S.obs_a), ("b", S.obs_b)):
-        C.REVIEW_OBS = obs
-        ok, text, rec = _review(run)
-        rec["obs"] = name
-        oks.append(ok), recs.append(rec)
-        if not ok:
-            texts.append(f"## On the observation of change {name}\n\n{text}")
-    rec = {"type": "review", "call": run.st["tool_calls"], "stand": RV.STAND, "parts": [p for r in recs for p in r["parts"]],
-           "by_obs": [{"obs": r["obs"], "verdicts": [p["verdict"] for p in r["parts"]]} for r in recs]}
-    if all(oks):
-        return True, "Finished.", rec
-    ok_names = [n for n, ok in zip("ab", oks) if ok]
-    tail = ("\n\nThe reviewer accepted the merged src/ on the observation of change " + ok_names[0] + "."
-            if ok_names else "")
-    return False, "\n\n".join(texts) + tail, rec
+    """Один вызов оценщика (как у писателя) с обоими наблюдениями во входе; ответ — как есть."""
+    C.REVIEW_OBS = obs_both()
+    ok, text, rec = _review(run)
+    rec["obs"] = "ab"
+    return ok, text, rec
 
 
 RV.review = review
-
-
-def obs_text(p):
-    return RV._obs(p).strip()
 
 
 def first_user(text_path=None, reports=None):
@@ -104,7 +103,7 @@ def first_user(text_path=None, reports=None):
             "src/ here is the two changes merged line by line. " + how + "\n\n"
             "Make src/ one harness that does, for each observation, what its change does: where a and b do the same "
             "thing in different ways or get in each other's way, keep one way that works for both. check asks the "
-            "reviewer about each observation; the session ends with Ok when the reviewer accepts src/ on both.")
+            "reviewer about src/ against both observations.")
 
 
 cli.IN.first_user = first_user
@@ -124,7 +123,7 @@ if S.check_only:
     json.dump({"merged": MERGED, "ok": ok, "text": text, "rec": rec}, open(f"{C.HERE}/out/{a.tag}.check.json", "w"),
               ensure_ascii=False, indent=1)
     open(f"{C.HERE}/out/{a.tag}.diff", "w").write(WK.diff_src(a.bench, root))
-    print(json.dumps({"ok": ok, "by_obs": rec["by_obs"], "merged": MERGED}))
+    print(json.dumps({"ok": ok, "verdicts": [p["verdict"] for p in rec["parts"]], "merged": MERGED}))
 else:
     sys.argv = ["nrhsi.editor"] + rest
     cli.main()
