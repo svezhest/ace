@@ -120,8 +120,15 @@ def do_edit(args, root, st):
     path, old, new = args.get("path"), args.get("old_string"), args.get("new_string")
     rec = {"path": path, "old": old, "new": new}
     try:
-        if not isinstance(path, str) or not isinstance(old, str) or not isinstance(new, str):
-            raise Refused("args", "path, old_string and new_string must all be strings.")
+        # 01.12 (BR9): нет path — было «must all be strings» (2 из 2 — нет аргумента); стандартные формы отказа
+        extra = sorted(set(args) - {"path", "old_string", "new_string"}) if isinstance(args, dict) else []
+        if extra:
+            raise Refused("args", f"Unexpected argument: {extra[0]}. edit takes path, old_string and new_string.")
+        for k, v in (("path", path), ("old_string", old), ("new_string", new)):
+            if v is None:
+                raise Refused("args", f"Missing required argument: {k}.")
+            if not isinstance(v, str):
+                raise Refused("args", f"{k}: Expected type: string, got: {type(v).__name__}.")
         rel, full, exists, text = locate(path, root, rec)
         if old == new:
             raise Refused("same", "old_string and new_string are the same, so there is nothing to change.")

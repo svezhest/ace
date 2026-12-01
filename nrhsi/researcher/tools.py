@@ -60,8 +60,17 @@ def do_call(run, name_, raw, res):
         return _finish(run, res)
     run.st["bad_call"] += 1
     res["format_fail"] = "unknown_tool"
-    return (f"Error: unknown tool '{name_}'. Tools: " +
-            ("report, finish." if run.final_left else ", ".join(x["function"]["name"] for x in P.TOOLS) + ".")), False
+    names = ["report", "finish"] if run.final_left else [x["function"]["name"] for x in P.TOOLS]
+    return f"Error: unknown tool '{name_}'. Tools: {', '.join(names)}.{program_hint(name_, names)}", False
+
+
+def program_hint(name, names):
+    """01.12 (BR9): «runs» (или «python3 -c …») вызван как инструмент — после голого «unknown tool» 9B решила, что runs
+    нет вовсе, и читала сырые логи всю сессию. Подсказка — только когда bash предложен в этом ходе (иначе неверна)."""
+    p = (name or "").split()[0] if (name or "").split() else ""
+    if "bash" in names and p in C.ALLOWED and p not in names:
+        return f" {p} is a program: run it with the bash tool."
+    return ""
 
 
 def _missing(run, res, text):
