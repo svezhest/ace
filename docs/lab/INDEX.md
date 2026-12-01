@@ -221,3 +221,4 @@ V/P/B/x — верная / правдоподобная (промпт) / шир�
 | J3 | 29.11 | согласие двух ревью 9B (seed) как фильтр находок, шаг 0 без GPU | [1129/J3-agreement.md](1129/J3-agreement.md) |
 | LIM | 29.11 | лимиты ревьювера 9B по логам RV2: что режет и портятся ли поздние находки | [1129/LIM-reviewer-limits.md](1129/LIM-reviewer-limits.md) |
 | BR9 | 01.12 | остальные отказы bash/edit списком: писатель 60, ревьювер 67 | [1129/BR9-refusal-list.md](1129/BR9-refusal-list.md) |
+| L2 | 01.12 | писатель 9B T: свежий контекст после каждого Failed | [1201/L2-writer-fresh-context.md](1201/L2-writer-fresh-context.md) |
