@@ -412,8 +412,9 @@ class EditArgs(unittest.TestCase):
         import tempfile
         import os
         from nrhsi.editor import edit as ED
-        from nrhsi.editor import cfg as EC
-        EC.LINT = EC.LINT or os.path.join(C.ROOT, "editor", "lint")     # pyflakes, как --lint у сессий писателя
+        from nrhsi.editor import lint as LI
+        self.lint, LI.lint_note = LI.lint_note, lambda old, new, rel: ""   # pyflakes здесь ни при чём (и есть не везде)
+        self.LI = LI
         self.ED = ED
         self.root = os.path.realpath(tempfile.mkdtemp())
         os.makedirs(os.path.join(self.root, "src"))
@@ -422,6 +423,7 @@ class EditArgs(unittest.TestCase):
 
     def tearDown(self):
         import shutil
+        self.LI.lint_note = self.lint
         shutil.rmtree(self.root)
 
     def refused(self, args):
