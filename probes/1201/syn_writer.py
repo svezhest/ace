@@ -20,6 +20,8 @@ ap = argparse.ArgumentParser(add_help=False)
 for k in ("--a", "--b", "--obs-a", "--obs-b", "--diffs"):
     ap.add_argument(k, required=True)
 ap.add_argument("--check-only", action="store_true")
+ap.add_argument("--files", action="store_true",
+                help="SYN2: src/ — исходник; версии a и b целиком в versions/a/src, versions/b/src; diff не даём")
 S, rest = ap.parse_known_args()
 DA, DB = (open(f"{S.diffs}/{t}.diff").read() for t in (S.a, S.b))
 
@@ -47,8 +49,25 @@ MERGED = {}
 _build = WK.build_work
 
 
+def versions(root):
+    """SYN2: обе версии целиком рядом с src/ (только чтение: edit пишет только в src/)."""
+    for k, d in (("a", DA), ("b", DB)):
+        shutil.copytree(f"{root}/tests/orig_src", f"{root}/versions/{k}/src")
+        subprocess.run(["patch", "-p1", "-s"], input=d, text=True, cwd=f"{root}/versions/{k}", check=True)
+    for d, dirs, files in os.walk(f"{root}/versions"):       # время файлов — как у остальной копии
+        for x in files + dirs:
+            os.utime(os.path.join(d, x), (WK.WORK_MTIME, WK.WORK_MTIME))
+    os.utime(f"{root}/versions", (WK.WORK_MTIME, WK.WORK_MTIME))
+
+
 def build_work(bench, tag):
     root = _build(bench, tag)
+    if S.files:
+        versions(root)
+        MERGED.clear()
+        MERGED.update(merge(f"{root}/tests/orig_src", tempfile.mkdtemp(prefix="syn_m_")))
+        assert all(v == "clean" for v in MERGED.values()), MERGED   # с конфликтом — маркеры в src/ (пока не нужно: пара без конфликта)
+        return root
     MERGED.clear()
     MERGED.update(merge(f"{root}/tests/orig_src", f"{root}/src"))
     return root
@@ -106,7 +125,18 @@ def first_user(text_path=None, reports=None):
             "reviewer about src/ against both observations.")
 
 
-cli.IN.first_user = first_user
+def first_user_files(text_path=None, reports=None):
+    return ("Two colleagues each studied one failed run of the agent and each changed the harness for their "
+            "observation, independently, starting from the same original src/. Both changes were accepted by the "
+            "reviewer on their own observation. The two changed harnesses are in full in versions/a/src/ and "
+            "versions/b/src/; src/ here is the original.\n\n"
+            f"## Observation for version a\n{obs_text(S.obs_a)}\n\n## Observation for version b\n{obs_text(S.obs_b)}\n\n"
+            "Make src/ one harness that does, for each observation, what its version does: where a and b do the "
+            "same thing in different ways or get in each other's way, keep one way that works for both. check asks "
+            "the reviewer about src/ against both observations.")
+
+
+cli.IN.first_user = first_user_files if S.files else first_user
 
 if S.check_only:
     sys.argv = ["nrhsi.editor"] + rest
