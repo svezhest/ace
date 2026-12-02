@@ -18,7 +18,7 @@ ap = argparse.ArgumentParser()
 for k in ("--a", "--b", "--obs-a", "--obs-b", "--diffs", "--bench", "--view", "--home", "--stand"):
     ap.add_argument(k, required=True)
 ap.add_argument("--verdict")
-ap.add_argument("--no-masked", action="store_true")
+ap.add_argument("--masked", action="store_true")   # 02.12: текст детектора модели не даём (автор: ложная уверенность; толкал править a)
 ap.add_argument("--chains", type=int, default=8)
 ap.add_argument("--first-chain", type=int, default=1)
 ap.add_argument("--rounds", type=int, default=3)
@@ -156,7 +156,7 @@ def first():
                        "between conflict markers <<<<<<< a, =======, >>>>>>> b)" if f in CONF else "")
                        + (f" (here src/{f} defines `{n}` {len(spans(t['m'], n))} times; Python uses the last definition)"
                           if len(spans(t["m"], n)) > 1 else "") + "\n" + show(n, t, "m"))]
-    if not S.no_masked:
+    if S.masked:
         parts.append("## Where the two versions meet in the recorded runs\n" + MASK_TEXT)
     if VERDICT:
         parts.append("## The reviewer's answer on the merged src/\n" + VERDICT)
