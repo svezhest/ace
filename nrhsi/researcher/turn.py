@@ -129,8 +129,12 @@ def _notes(run, name_, out, finished):
                 and st["bash_calls"] == C.BASH_LIMIT - C.BASH_WARN_LEFT):
             run.warned_bash = True      # 03.12 (автор): предупредить за 3 команды до лимита, сам лимит не печатать
             out += f"\n\n[note: {C.BASH_WARN_LEFT} bash calls left.]"
-        # 15.11 / 03.12 (автор): счётчик оставшихся вызовов до конца бюджета не печатать (22eb845); конец — финальная фаза
-        out += NG.note(run)
+        # 03.12 (автор): предупреждение у конца бюджета — как «3 bash calls left», не якорь; якорь — лимит, напечатанный заранее
+        if left <= C.STEP_BUDGET - C.STEP_WARN and not run.warned_steps:
+            run.warned_steps = True
+            out += f"\n\n[note: {left} tool calls left. Report what you have found, then call finish.]"
+        else:
+            out += NG.note(run)
     if C.HYPOTHESES and run.hyps and name_ in ("bash", "runs") and not run.final_left:
         out += "\n\n[hypotheses: " + "; ".join(
             f"{x['id']} {x['result']}: {x['claim'][:110]}" for x in run.hyps[-8:]) + "]"
