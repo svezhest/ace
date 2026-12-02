@@ -20,6 +20,7 @@ for k in ("--a", "--b", "--obs-a", "--obs-b", "--diffs", "--bench", "--view", "-
 ap.add_argument("--verdict")
 ap.add_argument("--no-masked", action="store_true")
 ap.add_argument("--chains", type=int, default=8)
+ap.add_argument("--first-chain", type=int, default=1)
 ap.add_argument("--rounds", type=int, default=3)
 ap.add_argument("--par", type=int, default=2)
 ap.add_argument("--tag", default="syn7")
@@ -29,7 +30,7 @@ C.HERE, C.BENCH = os.path.abspath(S.home), S.bench
 C.VIEWS[S.bench] = VIEW
 os.makedirs(f"{C.HERE}/out", exist_ok=True)
 PROF = json.load(open(f"stands/{S.stand}.json"))
-DA, DB = f"{S.diffs}/{S.a}.diff", f"{S.diffs}/{S.b}.diff"
+DA, DB = (t if t.endswith(".diff") else f"{S.diffs}/{t}.diff" for t in (S.a, S.b))   # путь к .diff или тег в --diffs
 HEAD_AB = ("Two observations. src/ as a whole is meant to fix both; one part of the change (the code or the prompt) "
            "may fix only one of them.")
 SYSTEM = ("You change the harness of an LLM agent: the Python code that runs the agent's episodes and the prompt it "
@@ -74,27 +75,43 @@ def funcs(text, lines):
             and lines & set(range(n.lineno, n.end_lineno + 1))}
 
 
+MARK = ("<<<<<<<", "=======", ">>>>>>>", "|||||||")
+
+
+def span(text, name):
+    """строки [s, e) функции верхнего уровня name — по тексту (слияние с маркерами конфликта не разбирается ast)."""
+    ln = text.split("\n")
+    s = next((i for i, l in enumerate(ln) if re.match(rf"def {name}\b", l)), None)
+    if s is None:
+        return None
+    while s > 0 and ln[s - 1].startswith("@"):
+        s -= 1
+    e = s + 1
+    while e < len(ln) and not (ln[e] and not ln[e][0].isspace() and not ln[e].startswith(MARK)
+                               and not ln[e].startswith(")")):
+        e += 1
+    while e > s + 1 and not ln[e - 1].strip():
+        e -= 1
+    return s, e
+
+
 def func_src(text, name):
-    for n in ast.parse(text).body:
-        if isinstance(n, ast.FunctionDef) and n.name == name:
-            return "\n".join(text.splitlines()[n.lineno - 1:n.end_lineno])
-    return None
+    sp = span(text, name)
+    return None if sp is None else "\n".join(text.split("\n")[sp[0]:sp[1]])
 
 
 def splice(text, names, block):
-    """заменить функции names в text на block (первая — на месте, остальные убрать)."""
-    ln = text.splitlines()
-    spans = sorted((n.lineno, n.end_lineno) for n in ast.parse(text).body
-                   if isinstance(n, ast.FunctionDef) and n.name in names)
+    """заменить функции names в text на block (первая по порядку — на месте, остальные убрать)."""
+    ln = text.split("\n")
+    spans = sorted(sp for sp in (span(text, n) for n in names) if sp)
     for i, (s, e) in enumerate(reversed(spans)):
-        ln[s - 1:e] = block.rstrip("\n").splitlines() if i == len(spans) - 1 else []
-    return "\n".join(ln) + "\n"
+        ln[s:e] = block.rstrip("\n").split("\n") if i == len(spans) - 1 else []
+    return "\n".join(ln)
 
 
 # версии: o, a, b, m
 TMP = tempfile.mkdtemp(prefix="syn7_")
 SRC, CONF = MK.versions(VIEW, DA, DB, TMP)
-assert not CONF, CONF
 FILES = {}
 for f in sorted(os.listdir(SRC["o"])):
     if not f.endswith(".py"):
@@ -124,7 +141,8 @@ def first():
         for n in names:
             parts += [f"## `{n}` in src/{f}: the original\n" + show(n, t, "o"),
                       f"## `{n}` in version a\n" + show(n, t, "a"), f"## `{n}` in version b\n" + show(n, t, "b"),
-                      f"## `{n}` with a and b merged line by line\n" + show(n, t, "m")]
+                      (f"## `{n}` with a and b merged line by line" + (" (git could not merge the lines both changed: they are "
+                       "between conflict markers <<<<<<< a, =======, >>>>>>> b)" if f in CONF else "") + "\n" + show(n, t, "m"))]
     if not S.no_masked:
         parts.append("## Where the two versions meet in the recorded runs\n" + MASK_TEXT)
     if VERDICT:
@@ -214,6 +232,6 @@ if __name__ == "__main__":
         print(FIRST)
         sys.exit(0)
     with CF.ThreadPoolExecutor(S.par) as ex:
-        for res in ex.map(chain, range(1, S.chains + 1)):
+        for res in ex.map(chain, range(S.first_chain, S.first_chain + S.chains)):
             print(time.strftime("%H:%M:%S"), "chain", res, flush=True)
     shutil.rmtree(TMP, ignore_errors=True)
