@@ -113,7 +113,8 @@ def func_src(text, name):
 def splice(text, names, block):
     """заменить функции names в text на block (первая по порядку — на месте, остальные убрать)."""
     ln = text.split("\n")
-    sps = sorted({sp for n in names for sp in spans(text, n)})
+    names = set(names) | set(re.findall(r"^def (\w+)", block, flags=re.M))   # 12:41, p11 c3: помощник из блока
+    sps = sorted({sp for n in names for sp in spans(text, n)})                # с именем старого — заменить, не дублировать
     for i, (s, e) in enumerate(reversed(sps)):
         ln[s:e] = block.rstrip("\n").split("\n") if i == len(sps) - 1 else []
     return "\n".join(ln)
