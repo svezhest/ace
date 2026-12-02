@@ -10,8 +10,9 @@ HEAD_AB = ("Two observations. src/ as a whole is meant to fix both; one part of 
            "may fix only one of them.")
 
 ap = argparse.ArgumentParser()
-for k in ("--view", "--bench", "--obs-a", "--obs-b", "--home", "--tag"):
+for k in ("--view", "--bench", "--obs-a", "--home", "--tag"):
     ap.add_argument(k, required=True)
+ap.add_argument("--obs-b")   # без него — одна правка по своему наблюдению, как оценщик писателя (pred(in))
 ap.add_argument("--diff")
 ap.add_argument("--file", action="append", default=[])
 ap.add_argument("--n", type=int, default=3)
@@ -19,10 +20,13 @@ S = ap.parse_args()
 C.HERE, C.BENCH = os.path.abspath(S.home), S.bench
 C.VIEWS[S.bench] = os.path.realpath(S.view)
 os.makedirs(f"{C.HERE}/out", exist_ok=True)
-obs = f"{C.HERE}/obs_ab_{S.tag}.txt"
-open(obs, "w").write(HEAD_AB + "\n\n# Observation 1\n\n" + RV._obs(S.obs_a).strip() + "\n\n# Observation 2\n\n"
-                     + RV._obs(S.obs_b).strip() + "\n")
-C.REVIEW_OBS = obs
+if S.obs_b:
+    obs = f"{C.HERE}/obs_ab_{S.tag}.txt"
+    open(obs, "w").write(HEAD_AB + "\n\n# Observation 1\n\n" + RV._obs(S.obs_a).strip() + "\n\n# Observation 2\n\n"
+                         + RV._obs(S.obs_b).strip() + "\n")
+    C.REVIEW_OBS = obs
+else:
+    C.REVIEW_OBS = S.obs_a
 
 
 def one(i):
