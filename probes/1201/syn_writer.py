@@ -102,12 +102,16 @@ def obs_text(p):
     return RV._obs(p).strip()
 
 
+HEAD_AB = ("Two observations. src/ as a whole is meant to fix both; one part of the change (the code or the prompt) "
+           "may fix only one of them.")   # 02.12: «the change is meant to fix both» — оценщик требовал обоих от каждой части
+
+
 def obs_both():
     """Оба наблюдения одним входом оценщика (v0 01.12: по отдельности оценщик a считал правку b непрошеной поломкой)."""
     path = f"{C.HERE}/obs_ab.txt"
     if not os.path.exists(path):
         os.makedirs(C.HERE, exist_ok=True)
-        open(path, "w").write("Two observations; the change is meant to fix both.\n\n# Observation 1\n\n" + obs_text(S.obs_a)
+        open(path, "w").write(HEAD_AB + "\n\n# Observation 1\n\n" + obs_text(S.obs_a)
                               + "\n\n# Observation 2\n\n" + obs_text(S.obs_b) + "\n")
     return path
 
