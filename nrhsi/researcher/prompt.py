@@ -101,6 +101,8 @@ EXAMPLE_T = """- An example of the tools:
     {r}{q}{q}
     >>   run  ok     reason        messages  chars
     >>     2  false  wrong answer        31  18210
+    >>     5  true   finished            27  15904
+    >>     7  false  wrong answer        35  21377
     {r}{q}steps 2{q}
     >> logs/run_2.jsonl: 31 lines, 9 model calls; results.jsonl: {{"run": 2, "ok": false, "reason": "wrong answer"}}
     >> ...
@@ -109,15 +111,31 @@ EXAMPLE_T = """- An example of the tools:
     {r}{q}show 2 12-13{q}
     >> --- 12 model assistant (214 chars)
     >> ...
-    {r}{q}grep -c '1 cup = 236' 2 5{q}
+    >> --- 13 env tool (14 chars)
+    >> 1 cup = 236 ml
+    {r}{q}show 2 3{q}
+    >> --- 3 env user (9120 chars)
+    >> ...
+    >> [shown 1-4000 of 9120 chars; more: runs show 2 3 --chars 4001-]
+    {r}{q}show 2 3 --chars 4001-{q}
+    >> --- 3 env user (9120 chars)
+    >> ...
+    >> [shown 4001-8000 of 9120 chars; more: runs show 2 3 --chars 8001-]
+    {r}{q}grep -c '1 cup = 236' {failed}{q}
     >> logs/run_2.jsonl: 3 matches in 3 messages
+    >> logs/run_7.jsonl: 2 matches in 2 messages
+    {r}{q}grep -c '1 cup = 236' {passed}{q}
     >> logs/run_5.jsonl: 0 matches in 0 messages
     bash: grep -n "def parse_amount" -A 12 src/units.py
     >> ...
     bash: python3 -c 'import sys; sys.path.insert(0, "src"); import units; print(units.parse_amount("1/2 cup"))'
     >> (1.0, 'cup')"""
-RUNS_EXAMPLE = EXAMPLE_T.format(r="bash: runs ", q="").replace("bash: runs \n", "bash: runs\n")
-RUNS_TOOL_EXAMPLE = EXAMPLE_T.format(r="runs: ", q='"')
+# 03.12 (автор): в примере — пагинация длинного сообщения, grep отдельно по проваленным и удачным, env рядом с model
+_FAILED, _PASSED = ("$(jq -r 'select(.ok == false) | .run' logs/results.jsonl)",
+                    "$(jq -r 'select(.ok == true) | .run' logs/results.jsonl)")
+RUNS_EXAMPLE = (EXAMPLE_T.format(r="bash: runs ", q="", failed=_FAILED, passed=_PASSED)
+                .replace("bash: runs \n", "bash: runs\n"))
+RUNS_TOOL_EXAMPLE = EXAMPLE_T.format(r="runs: ", q='"', failed="2 7", passed="5")   # в инструменте $(...) не раскрывается
 BASH_TAIL = "so read big files in parts (sed -n '40,90p' FILE, head, tail) and search with grep -n."
 BASH_TAIL_RUNS = "so read big files in parts (sed -n '40,90p' FILE, head, tail) and search with grep -n; read the logs with runs."
 TARGETED = "- Targeted commands (grep -n, sed -n ranges) work better than printing many whole files at once."
