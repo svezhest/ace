@@ -1,0 +1,219 @@
+"""SYN7 (02.12): синтез без агентской сессии — эскиз и контрпримеры (CEGIS-ремонт, Orvalho et al., AAAI 2025).
+Участок — функции файла, которые меняют и a, и b (ast по hunk'ам). Один вызов 9B (профиль стенда, как оценщик-9B:
+ev_judge.call) получает оба наблюдения, функцию в исходнике, в a, в b и в механическом слиянии, заслонённые прогоны
+(masked.py) и — по --verdict — ответ оценщика на слияние; пишет функцию целиком одним ```python блоком. Функция
+вставляется в слияние, check — оценщик (Haiku, оба наблюдения). При Failed — следующий вызов: то же + своя прошлая
+функция + ответ оценщика (только последний круг). Цепочек --chains, кругов --rounds.
+Запуск из nrhsi-wc: python3 THIS --a TAG --b TAG --obs-a F --obs-b F --diffs DIR --bench app --view V --home H
+    --stand think9c7 [--verdict mech.check.json] [--chains 8 --rounds 3 --par 2]."""
+import argparse, ast, concurrent.futures as CF, json, os, re, shutil, subprocess, sys, tempfile, time
+sys.path.insert(0, os.getcwd())
+sys.path.insert(0, os.path.join(os.getcwd(), "probes", "1112"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from nrhsi.editor import cfg as C, work as WK, review as RV   # noqa: E402
+import ev_judge as EJ   # noqa: E402
+import masked as MK   # noqa: E402
+
+ap = argparse.ArgumentParser()
+for k in ("--a", "--b", "--obs-a", "--obs-b", "--diffs", "--bench", "--view", "--home", "--stand"):
+    ap.add_argument(k, required=True)
+ap.add_argument("--verdict")
+ap.add_argument("--no-masked", action="store_true")
+ap.add_argument("--chains", type=int, default=8)
+ap.add_argument("--rounds", type=int, default=3)
+ap.add_argument("--par", type=int, default=2)
+ap.add_argument("--tag", default="syn7")
+S = ap.parse_args()
+VIEW = os.path.realpath(S.view)
+C.HERE, C.BENCH = os.path.abspath(S.home), S.bench
+C.VIEWS[S.bench] = VIEW
+os.makedirs(f"{C.HERE}/out", exist_ok=True)
+PROF = json.load(open(f"stands/{S.stand}.json"))
+DA, DB = f"{S.diffs}/{S.a}.diff", f"{S.diffs}/{S.b}.diff"
+HEAD_AB = ("Two observations. src/ as a whole is meant to fix both; one part of the change (the code or the prompt) "
+           "may fix only one of them.")
+SYSTEM = ("You change the harness of an LLM agent: the Python code that runs the agent's episodes and the prompt it "
+          "gives the model. Answer with the code asked for.")
+
+
+TAIL = "Change src/ with edit where the reviewer points, then call check again."
+
+
+def plain(text):
+    """ответ оценщика без последней строки для писателя-агента (здесь edit и check нет)."""
+    return text.replace(TAIL, "").strip()
+
+
+def obs_text(p):
+    return RV._obs(p).strip()
+
+
+def obs_file():
+    p = f"{C.HERE}/obs_ab.txt"
+    open(p, "w").write(HEAD_AB + "\n\n# Observation 1\n\n" + obs_text(S.obs_a) + "\n\n# Observation 2\n\n"
+                       + obs_text(S.obs_b) + "\n")
+    return p
+
+
+def hunks(diff, fname):
+    """строки нового файла, задетые diff'ом (по заголовкам @@)."""
+    out, cur = set(), None
+    for line in open(diff):
+        if line.startswith("+++ "):
+            cur = line.split()[1][2:]
+        m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", line)
+        if m and cur == f"src/{fname}":
+            s, n = int(m.group(1)), int(m.group(2) or 1)
+            out |= set(range(s, s + n))
+    return out
+
+
+def funcs(text, lines):
+    """имена функций верхнего уровня, задетых строками lines."""
+    return {n.name for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)
+            and lines & set(range(n.lineno, n.end_lineno + 1))}
+
+
+def func_src(text, name):
+    for n in ast.parse(text).body:
+        if isinstance(n, ast.FunctionDef) and n.name == name:
+            return "\n".join(text.splitlines()[n.lineno - 1:n.end_lineno])
+    return None
+
+
+def splice(text, names, block):
+    """заменить функции names в text на block (первая — на месте, остальные убрать)."""
+    ln = text.splitlines()
+    spans = sorted((n.lineno, n.end_lineno) for n in ast.parse(text).body
+                   if isinstance(n, ast.FunctionDef) and n.name in names)
+    for i, (s, e) in enumerate(reversed(spans)):
+        ln[s - 1:e] = block.rstrip("\n").splitlines() if i == len(spans) - 1 else []
+    return "\n".join(ln) + "\n"
+
+
+# версии: o, a, b, m
+TMP = tempfile.mkdtemp(prefix="syn7_")
+SRC, CONF = MK.versions(VIEW, DA, DB, TMP)
+assert not CONF, CONF
+FILES = {}
+for f in sorted(os.listdir(SRC["o"])):
+    if not f.endswith(".py"):
+        continue
+    t = {k: open(f"{SRC[k]}/{f}").read() for k in "oabm"}
+    if t["a"] == t["o"] or t["b"] == t["o"]:
+        continue
+    fa, fb = funcs(t["a"], hunks(DA, f)), funcs(t["b"], hunks(DB, f))
+    names = sorted(fa & fb) or sorted(fa | fb)
+    FILES[f] = (names, t)
+assert FILES, "нет файла .py, который меняют обе версии"
+MASK = MK.analyse(S.bench, VIEW, DA, DB)
+MASK_TEXT = MK.text(MASK)
+VERDICT = plain(json.load(open(S.verdict))["text"]) if S.verdict else None
+
+
+def show(name, t, k):
+    return f"```python\n{func_src(t[k], name)}\n```"
+
+
+def first():
+    parts = ["Two colleagues each studied one failed run of the agent and each changed the harness for their "
+             "observation, independently, starting from the same original src/. Both changes were accepted by the "
+             "reviewer on their own observation.",
+             f"## Observation for version a\n{obs_text(S.obs_a)}", f"## Observation for version b\n{obs_text(S.obs_b)}"]
+    for f, (names, t) in FILES.items():
+        for n in names:
+            parts += [f"## `{n}` in src/{f}: the original\n" + show(n, t, "o"),
+                      f"## `{n}` in version a\n" + show(n, t, "a"), f"## `{n}` in version b\n" + show(n, t, "b"),
+                      f"## `{n}` with a and b merged line by line\n" + show(n, t, "m")]
+    if not S.no_masked:
+        parts.append("## Where the two versions meet in the recorded runs\n" + MASK_TEXT)
+    if VERDICT:
+        parts.append("## The reviewer's answer on the merged src/\n" + VERDICT)
+    what = " and ".join(f"`{n}`" for f, (ns, _) in FILES.items() for n in ns)
+    f0 = next(iter(FILES))
+    parts.append(f"Write {what} of src/{f0} in full, in one ```python block (new helper functions, if you need them, "
+                 "go in the same block before it), so that the harness does, for each observation, what its version "
+                 "does: where a and b get in each other's way, keep one way that works for both. The reviewer will "
+                 "check src/ against both observations.")
+    return "\n\n".join(parts)
+
+
+FIRST = first()
+
+
+def block(content):
+    """последний блок ```python … ``` по строкам-заборам (``` внутри строк кода харнесса — не забор)."""
+    t = re.sub(r"<think>.*?</think>", "", content or "", flags=re.S)
+    blocks, cur = [], None
+    for line in t.split("\n"):
+        if cur is None and line.strip() == "```python":
+            cur = []
+        elif cur is not None and line.strip() == "```":
+            blocks.append("\n".join(cur) + "\n")
+            cur = None
+        elif cur is not None:
+            cur.append(line)
+    blocks = [b for b in blocks if "def " in b] or blocks
+    return blocks[-1] if blocks else None
+
+
+def chain(i):
+    tag = f"{S.tag}_c{i}"
+    root = WK.build_work(S.bench, tag)
+    for f in os.listdir(SRC["m"]):
+        if f != "__pycache__":
+            shutil.copy(f"{SRC['m']}/{f}", f"{root}/src/{f}")
+    log = open(f"{C.HERE}/logs/{tag}.jsonl", "a")
+    w = lambda r: (log.write(json.dumps(r, ensure_ascii=False) + "\n"), log.flush())
+    prev, ok = None, False
+    for k in range(1, S.rounds + 1):
+        user = FIRST if prev is None else FIRST + "\n\n## Your previous answer\n```python\n" + prev[0] + "\n```\n\n" + prev[1]
+        t0 = time.time()
+        r = EJ.call(PROF, SYSTEM, user, 1000 * i + k)
+        msg = r["choices"][0]["message"]
+        code = block(msg.get("content"))
+        rec = {"type": "call", "chain": i, "round": k, "sec": round(time.time() - t0, 1), "usage": r.get("usage"),
+               "user": user, "content": msg.get("content"), "reasoning": msg.get("reasoning_content")}
+        if code is None:
+            rec["result"] = "no block"
+            w(rec)
+            prev = ("# (no ```python block)", "Your answer had no ```python block. Write the function in full in one "
+                    "```python block.")
+            continue
+        f0, (names, t) = next(iter(FILES.items()))
+        try:
+            ast.parse(code)
+            new = splice(open(f"{root}/src/{f0}").read() if k > 1 else t["m"], names, code)
+            ast.parse(new)
+        except SyntaxError as e:
+            rec["result"] = f"syntax: {e}"
+            w(rec)
+            prev = (code, f"This code does not parse: {e.msg} (line {e.lineno}). Write it again in full.")
+            continue
+        open(f"{root}/src/{f0}", "w").write(new)
+        C.REVIEW_OBS = obs_file()
+
+        class Run:
+            pass
+        run = Run(); run.root, run.st = root, {"tool_calls": 100 * i + k}
+        ok, text, rv = RV.review(run)
+        rec.update(result="ok" if ok else "failed", verdict_text=text, review=rv, diff=WK.diff_src(S.bench, root))
+        w(rec)
+        if ok:
+            break
+        prev = (code, "The reviewer did not accept src/ with this answer. Its answer:\n\n" + plain(text))
+    open(f"{C.HERE}/out/{tag}.diff", "w").write(WK.diff_src(S.bench, root))
+    return i, k, ok
+
+
+if __name__ == "__main__":
+    os.makedirs(f"{C.HERE}/logs", exist_ok=True)
+    open(f"{C.HERE}/out/{S.tag}.first.txt", "w").write(SYSTEM + "\n\n=====\n\n" + FIRST)
+    json.dump(MASK, open(f"{C.HERE}/out/{S.tag}.masked.json", "w"), ensure_ascii=False, indent=1)
+    if os.environ.get("SYN7_DRY"):
+        print(FIRST)
+        sys.exit(0)
+    with CF.ThreadPoolExecutor(S.par) as ex:
+        for res in ex.map(chain, range(1, S.chains + 1)):
+            print(time.strftime("%H:%M:%S"), "chain", res, flush=True)
+    shutil.rmtree(TMP, ignore_errors=True)
