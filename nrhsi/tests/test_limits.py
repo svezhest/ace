@@ -1,4 +1,5 @@
-"""LIM (01.12): лимит bash ревьювера считает только исполненные команды; final — bash 60, порог контекста 90k.
+"""LIM (01.12): лимит bash ревьювера считает только исполненные команды; final — bash 40 (03.12; было 60), без числа
+в промпте, порог контекста 90k.
 
   python3 -m unittest discover -s nrhsi/tests -t .
 """
@@ -51,7 +52,7 @@ class Limits(unittest.TestCase):
         return TO._bash(run, {"command": cmd}, {})[0]
 
     def test_policy(self):
-        self.assertEqual((C.BASH_LIMIT, C.HARD_AT, C.BOUNCE_CHARGE), (60, 90000, "none"))
+        self.assertEqual((C.BASH_LIMIT, C.BASH_WARN_LEFT, C.HARD_AT, C.BOUNCE_CHARGE), (40, 3, 90000, "none"))
 
     def test_only_executed_commands_count(self):
         run = fake_run()
@@ -72,13 +73,19 @@ class Limits(unittest.TestCase):
 
     def test_limit_reached_by_executed_only(self):
         run = fake_run()
-        for i in range(59):
+        for i in range(39):
             self.bash(run, f"echo {i}")
             self.bash(run, "perl -e 1")
-        self.assertEqual(run.st["bash_calls"], 59)
+        self.assertEqual(run.st["bash_calls"], 39)
         self.assertEqual(self.bash(run, "echo last"), "out")
-        self.assertTrue(self.bash(run, "echo more").startswith("Error: all 60 bash calls are used"))
+        self.assertTrue(self.bash(run, "echo more").startswith("Error: all 40 bash calls are used"))
         self.assertEqual(run.st["bash_over_limit"], 1)
+
+    def test_no_limit_in_prompt(self):
+        """03.12 (автор): число лимита bash и бюджета вызовов в промпте не печатается — якорь."""
+        self.assertNotIn("bash can be called", F.SYSTEM)
+        self.assertNotIn(str(C.STEP_BUDGET), F.SYSTEM)
+        self.assertNotIn(f" {C.BASH_LIMIT} ", F.SYSTEM)
 
     def test_bounce_free(self):
         run = fake_run()

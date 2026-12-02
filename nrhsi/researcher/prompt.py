@@ -218,8 +218,9 @@ def build_system():
         s = s.replace(NOWRITE, SCRATCH_WRITE).replace("SCRATCH/", C.SCRATCH_DIR + "/").replace(RO_SHELL, "a shell in")
     progs = sorted(C.ALLOWED - ({"runs"} if C.RUNS_TOOL and C.RUNS_MODE == "tool" else set()))
     return (s.replace("PROGRAMS", ", ".join(progs)).replace("OUT_CHARS", str(C.OUT_CHARS))
-            .replace("the session ends after STEP_BUDGET tool calls", LIMIT_LINE.replace("N", str(C.BASH_LIMIT))
-                     if C.BASH_LIMIT else "the session ends after STEP_BUDGET tool calls")
+            .replace(", and the session ends after STEP_BUDGET tool calls", "")   # 03.12 (автор): лимит не печатать — якорь
+            .replace("; the session ends after STEP_BUDGET tool calls", "")
+            .replace(" The session ends after STEP_BUDGET tool calls.", "")
             .replace("STEP_BUDGET", str(C.STEP_BUDGET)).replace("EX_EV", ex_ev()).replace("EX_CHECK", EX_CHECK))
 
 

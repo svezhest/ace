@@ -12,10 +12,8 @@ def note(run):
     if not (C.REMIND_EVERY and run.since_report and run.since_report % C.REMIND_EVERY == 0):
         return ""
     st["reminders"] += 1
-    left = C.STEP_BUDGET - st["tool_calls"]
-    bl = (f"{C.BASH_LIMIT - st['bash_calls']} of {C.BASH_LIMIT} bash calls" if C.BASH_LIMIT
-          else f"{left} of {C.STEP_BUDGET} calls")
-    return (f"\n\n[note: {run.since_report} calls since your last report; {bl} left. Record with report "
+    # 03.12 (автор): лимиты до их наступления не печатать — без «N of M calls left» (как 22eb845 от 15.11)
+    return (f"\n\n[note: {run.since_report} calls since your last report. Record with report "
             "what these outputs have shown about why runs fail, or a sharper version of an earlier "
             "finding, together with your next command.]")
 
@@ -30,7 +28,7 @@ def gate(run, name_, res):
             run.drafts[b] = len(run.reports)
     due = [b for b, n in run.drafts.items() if n == len(run.reports)]
     if due:
-        kind, msg = "draft", (f"Not run: {st['bash_calls']} of {C.BASH_LIMIT} bash calls are used. Before going on, "
+        kind, msg = "draft", ("Not run. Before going on, "
                               "record with report each finding you have so far (partial ones count; later reports "
                               "can sharpen them), then run the command again.")
     elif C.BOUNCE_AFTER and run.since_report >= C.BOUNCE_AFTER:
