@@ -30,6 +30,7 @@ C.HERE, C.BENCH = os.path.abspath(S.home), S.bench
 C.VIEWS[S.bench] = VIEW
 os.makedirs(f"{C.HERE}/out", exist_ok=True)
 PROF = json.load(open(f"stands/{S.stand}.json"))
+PROF["agent"]["max_tokens"] = 16384   # 02.12: мысль всегда упирается в бюджет 4096 и продолжается в ответе; 8192 резал 3 из 11
 DA, DB = (t if t.endswith(".diff") else f"{S.diffs}/{t}.diff" for t in (S.a, S.b))   # путь к .diff или тег в --diffs
 HEAD_AB = ("Two observations. src/ as a whole is meant to fix both; one part of the change (the code or the prompt) "
            "may fix only one of them.")
@@ -171,11 +172,19 @@ def block(content):
             cur = None
         elif cur is not None:
             cur.append(line)
-    blocks = [b for b in blocks if "def " in b] or blocks
-    return blocks[-1] if blocks else None
+    names = [n for _, (ns, _) in FILES.items() for n in ns]
+    full = [b for b in blocks if all(re.search(rf"^def {n}\(", b, flags=re.M) for n in names)]
+    return full[-1] if full else None            # блок без нужной функции целиком (набросок, помощник) — не ответ
 
 
 def chain(i):
+    try:
+        return _chain(i)
+    except Exception as e:                       # одна цепочка не роняет остальные
+        return i, 0, f"error {type(e).__name__}: {e}"
+
+
+def _chain(i):
     tag = f"{S.tag}_c{i}"
     root = WK.build_work(S.bench, tag)
     for f in os.listdir(SRC["m"]):
@@ -195,8 +204,9 @@ def chain(i):
         if code is None:
             rec["result"] = "no block"
             w(rec)
-            prev = ("# (no ```python block)", "Your answer had no ```python block. Write the function in full in one "
-                    "```python block.")
+            want = " and ".join(f"`def {n}(`" for _, (ns, _) in FILES.items() for n in ns)
+            prev = ("# (no complete function)", f"Your answer had no ```python block with {want} in full. Write it in "
+                    "full in one ```python block.")
             continue
         f0, (names, t) = next(iter(FILES.items()))
         try:
@@ -214,7 +224,15 @@ def chain(i):
         class Run:
             pass
         run = Run(); run.root, run.st = root, {"tool_calls": 100 * i + k}
-        ok, text, rv = RV.review(run)
+        try:
+            ok, text, rv = RV.review(run)
+        except IndexError:                       # replay упал на этом src/: вывода нет — показать модели конец трассировки
+            p = subprocess.run([sys.executable, "-c", MK.EI.EVENTS, os.path.join(MK.EI.ROOT, "editor"), S.bench,
+                                f"{root}/src", f"{VIEW}/logs", "1"], capture_output=True, text=True, timeout=900)
+            tail = "\n".join(p.stderr.strip().splitlines()[-8:])
+            ok, rv = False, {"parts": [{"part": "replay", "verdict": "crash", "content": tail}]}
+            text = ("Replaying the recorded runs on src/ with this answer crashed: the harness raised an error. The "
+                    f"end of the traceback:\n```\n{tail}\n```")
         rec.update(result="ok" if ok else "failed", verdict_text=text, review=rv, diff=WK.diff_src(S.bench, root))
         w(rec)
         if ok:
