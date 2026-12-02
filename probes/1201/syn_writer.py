@@ -6,7 +6,14 @@
   - check — оценщик (тот же review.review), во входе оба наблюдения (obs_ab.txt); v0 с вызовом на каждое наблюдение
     отдельно остановлен: оценщик a считал правку b непрошеной поломкой.
 Запуск из nrhsi-wc: python3 THIS --a TAG_A --b TAG_B --obs-a F --obs-b F --diffs DIR <args cli без --input-text>.
---check-only: без сессии, только оценщик на механическом слиянии (база сравнения)."""
+--check-only: без сессии, только оценщик на механическом слиянии (база сравнения).
+SYN3–SYN5 (02.12), --mode:
+  mech (SYN1, по умолчанию) | files (SYN2; --files — то же) |
+  verdict (SYN3): src/ — механическое слияние, в первом сообщении сразу ответ оценщика на него (--verdict FILE, .check.json);
+  rebase-a / rebase-b (SYN4): src/ — версия a (b), в первом сообщении её наблюдение и diff, задача — наблюдение другой;
+  joint (SYN5): src/ — исходник, оба наблюдения как есть + обычная задача писателя; версий и diff нет.
+--fresh: после check с вердиктом не Ok история сбрасывается, как в L2 (probes/1201/l2_writer.py): системный промпт +
+  первое сообщение (без начального вердикта) + текущий diff и новый ответ оценщика."""
 import argparse, json, os, shutil, subprocess, sys, tempfile
 sys.path.insert(0, os.getcwd())
 from nrhsi.editor import cfg as C, session as SE, cli, work as WK, review as RV   # noqa: E402
@@ -22,7 +29,14 @@ for k in ("--a", "--b", "--obs-a", "--obs-b", "--diffs"):
 ap.add_argument("--check-only", action="store_true")
 ap.add_argument("--files", action="store_true",
                 help="SYN2: src/ — исходник; версии a и b целиком в versions/a/src, versions/b/src; diff не даём")
+ap.add_argument("--mode", default="mech", choices=("mech", "files", "verdict", "rebase-a", "rebase-b", "joint"))
+ap.add_argument("--verdict")
+ap.add_argument("--fresh", action="store_true")
+ap.add_argument("--print-first", action="store_true", help="smoke: собрать рабочую копию и первое сообщение, без сессии")
 S, rest = ap.parse_known_args()
+if S.files:
+    S.mode = "files"
+S.files = S.mode == "files"
 DA, DB = (open(f"{S.diffs}/{t}.diff").read() for t in (S.a, S.b))
 
 
@@ -67,6 +81,12 @@ def build_work(bench, tag):
         MERGED.clear()
         MERGED.update(merge(f"{root}/tests/orig_src", tempfile.mkdtemp(prefix="syn_m_")))
         assert all(v == "clean" for v in MERGED.values()), MERGED   # с конфликтом — маркеры в src/ (пока не нужно: пара без конфликта)
+        return root
+    if S.mode.startswith("rebase"):          # SYN4: src/ — одна из версий
+        subprocess.run(["patch", "-p1", "-s"], input=DA if S.mode == "rebase-a" else DB, text=True, cwd=root,
+                       check=True)
+        return root
+    if S.mode == "joint":                    # SYN5: src/ — исходник
         return root
     MERGED.clear()
     MERGED.update(merge(f"{root}/tests/orig_src", f"{root}/src"))
@@ -136,7 +156,64 @@ def first_user_files(text_path=None, reports=None):
             "the reviewer about src/ against both observations.")
 
 
-cli.IN.first_user = first_user_files if S.files else first_user
+def first_user_verdict(text_path=None, reports=None):
+    """SYN3: как SYN1 + сразу ответ оценщика на механическое слияние (тот, что писатель получил бы на check)."""
+    return first_user() + "\n\nThe reviewer has already checked this merged src/ against both observations.\n\n" + VERDICT
+
+
+def first_user_rebase(text_path=None, reports=None):
+    """SYN4: src/ — версия x; задача — наблюдение y, обычной задачей писателя; check — по обоим наблюдениям."""
+    ox, dx, oy = (S.obs_a, DA, S.obs_b) if S.mode == "rebase-a" else (S.obs_b, DB, S.obs_a)
+    return ("src/ here is not the original: a colleague already changed it for an earlier observation, and the "
+            "reviewer accepted that change. The original src/ is in tests/orig_src/.\n\n"
+            f"## Earlier observation\n{obs_text(ox)}\n\n## The earlier change, against the original\n```diff\n"
+            f"{dx.rstrip()}\n```\n\n## New observation\n{obs_text(oy)}\n\n"
+            "Change src/ for the new observation, so that the harness also still does what the earlier change does "
+            "for its observation. check asks the reviewer about src/ against both observations.")
+
+
+def first_user_joint(text_path=None, reports=None):
+    """SYN5: оба наблюдения как есть (обычная форма входа писателя) + обычная задача; версий нет."""
+    return open(S.obs_a).read().rstrip() + "\n\n" + open(S.obs_b).read().rstrip() + cli.IN.TASK
+
+
+VERDICT = json.load(open(S.verdict))["text"].strip() if S.mode == "verdict" else None
+FIRST = {"mech": first_user, "files": first_user_files, "verdict": first_user_verdict, "rebase-a": first_user_rebase,
+         "rebase-b": first_user_rebase, "joint": first_user_joint}[S.mode]
+FIRST_BASE = {"verdict": first_user}.get(S.mode, FIRST)      # для сброса: без начального вердикта
+cli.IN.first_user = FIRST
+
+if S.fresh:                                  # как l2_writer.py; текст — о задаче, не о наблюдении
+    from nrhsi.editor import gate as GA, phase as PH   # noqa: E402
+    from nrhsi.editor.cfg import F   # noqa: E402
+    FRESH = ("You already worked on this task in an earlier part of this session; its history is not shown here. "
+             "The changes you made to src/ there are applied in your working copy now (the original src/ is in "
+             "tests/orig_src/). This is src/ now, as diff -ruN of the original src/ (a/) and the current src/ (b/):"
+             "\n\n{diff}\n\nYou called check, and the reviewer did not accept src/ yet. Its answer:\n\n{verdict}")
+    _finish = GA.finish
+
+    def finish(run):
+        text, ok = _finish(run)
+        if not ok and text != "Finished.":
+            run.fresh = text
+        return text, ok
+
+    _after = PH.after_turn
+
+    def after_turn(run, finished):
+        end = _after(run, finished)
+        if end is None and getattr(run, "fresh", None):
+            verdict, run.fresh = run.fresh, None
+            msg = FIRST_BASE() + "\n\n" + FRESH.format(diff=WK.diff_src(C.BENCH, run.root).rstrip(), verdict=verdict)
+            run.messages = [run.messages[0], {"role": "user", "content": msg}]
+            run.seen.clear()
+            run.last_prompt, run.pending = 0, F.est_tokens(run.messages[0]["content"]) + F.est_tokens(msg) + 20
+            run.st["fresh"] = run.st.get("fresh", 0) + 1
+            run.w({"type": "fresh", "n": run.st["fresh"], "user": msg})
+        return end
+
+    GA.finish = finish
+    PH.after_turn = after_turn
 
 if S.check_only:
     sys.argv = ["nrhsi.editor"] + rest
@@ -154,6 +231,15 @@ if S.check_only:
               ensure_ascii=False, indent=1)
     open(f"{C.HERE}/out/{a.tag}.diff", "w").write(WK.diff_src(a.bench, root))
     print(json.dumps({"ok": ok, "verdicts": [p["verdict"] for p in rec["parts"]], "merged": MERGED}))
+elif S.print_first:
+    sys.argv = ["nrhsi.editor"] + rest
+    a = cli.parse_args()
+    C.HERE, C.RLOGS, C.LINT, C.BENCH = os.path.abspath(a.home), a.rlogs, a.lint, a.bench
+    C.VIEWS[a.bench] = os.path.realpath(os.path.expanduser(a.view))
+    root = WK.build_work(a.bench, a.tag)
+    print(FIRST())
+    print("=====diff src/ vs orig_src\n" + WK.diff_src(a.bench, root))
+    print("=====ls root:", sorted(os.listdir(root)))
 else:
     sys.argv = ["nrhsi.editor"] + rest
     cli.main()
