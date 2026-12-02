@@ -71,6 +71,8 @@ if not m["conflict_files"]:
         bad = [x["text"] for x in c["checks"] if not x["ok"]]
         # общий прогон = в нём правка одной версии не наступает (SafeMerge: конфликт) — сначала синтез;
         # механическое слияние — запасной итог, если синтез не принят, а его оценщик принял большинством
+        if c["ok_votes"] == c["n"]:                 # 02.12 08:20 (p02): единогласно принятое — итог без синтеза
+            done("mech", mdiff, {"votes": c["ok_votes"], "masked": m, "common_accepted": True})
         fallback = (mdiff, c["ok_votes"]) if c["majority_ok"] else None
         verdict = bad[0] if bad else None
 if verdict:
