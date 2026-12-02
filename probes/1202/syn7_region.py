@@ -79,10 +79,18 @@ def funcs(text, lines):
 MARK = ("<<<<<<<", "=======", ">>>>>>>", "|||||||")
 
 
-def span(text, name):
+def spans(text, name):
+    """все определения name верхнего уровня (02.12 12:00, p11: чистое слияние git дало две def on_before_action —
+    вторая заслоняет первую; показываем и заменяем все)."""
+    ln = text.split("\n")
+    return [sp for sp in (span(text, name, i) for i, l in enumerate(ln) if re.match(rf"def {name}\b", l)) if sp]
+
+
+def span(text, name, s=None):
     """строки [s, e) функции верхнего уровня name — по тексту (слияние с маркерами конфликта не разбирается ast)."""
     ln = text.split("\n")
-    s = next((i for i, l in enumerate(ln) if re.match(rf"def {name}\b", l)), None)
+    if s is None:
+        s = next((i for i, l in enumerate(ln) if re.match(rf"def {name}\b", l)), None)
     if s is None:
         return None
     while s > 0 and ln[s - 1].startswith("@"):
@@ -97,16 +105,17 @@ def span(text, name):
 
 
 def func_src(text, name):
-    sp = span(text, name)
-    return None if sp is None else "\n".join(text.split("\n")[sp[0]:sp[1]])
+    ln = text.split("\n")
+    sps = spans(text, name)
+    return None if not sps else "\n\n".join("\n".join(ln[a:b]) for a, b in sps)
 
 
 def splice(text, names, block):
     """заменить функции names в text на block (первая по порядку — на месте, остальные убрать)."""
     ln = text.split("\n")
-    spans = sorted(sp for sp in (span(text, n) for n in names) if sp)
-    for i, (s, e) in enumerate(reversed(spans)):
-        ln[s:e] = block.rstrip("\n").split("\n") if i == len(spans) - 1 else []
+    sps = sorted({sp for n in names for sp in spans(text, n)})
+    for i, (s, e) in enumerate(reversed(sps)):
+        ln[s:e] = block.rstrip("\n").split("\n") if i == len(sps) - 1 else []
     return "\n".join(ln)
 
 
@@ -143,7 +152,9 @@ def first():
             parts += [f"## `{n}` in src/{f}: the original\n" + show(n, t, "o"),
                       f"## `{n}` in version a\n" + show(n, t, "a"), f"## `{n}` in version b\n" + show(n, t, "b"),
                       (f"## `{n}` with a and b merged line by line" + (" (git could not merge the lines both changed: they are "
-                       "between conflict markers <<<<<<< a, =======, >>>>>>> b)" if f in CONF else "") + "\n" + show(n, t, "m"))]
+                       "between conflict markers <<<<<<< a, =======, >>>>>>> b)" if f in CONF else "")
+                       + (f" (here src/{f} defines `{n}` {len(spans(t['m'], n))} times; Python uses the last definition)"
+                          if len(spans(t["m"], n)) > 1 else "") + "\n" + show(n, t, "m"))]
     if not S.no_masked:
         parts.append("## Where the two versions meet in the recorded runs\n" + MASK_TEXT)
     if VERDICT:
