@@ -228,7 +228,9 @@ def _chain(i):
         except SyntaxError as e:
             rec["result"] = f"syntax: {e}"
             w(rec)
-            prev = (code, f"This code does not parse: {e.msg} (line {e.lineno}). Write it again in full.")
+            where = f'  File "<your block>", line {e.lineno}\n    {(e.text or "").strip()}\n' if e.text else ""
+            prev = (code, f"This code does not parse:\n```\n{where}{type(e).__name__}: {e.msg}\n```\n"  # 13:22, p11b c1
+                    "Write it again in full.")
             continue
         open(f"{root}/src/{f0}", "w").write(new)
         C.REVIEW_OBS = obs_file()
