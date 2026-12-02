@@ -52,7 +52,7 @@ SYSTEM_T = """You are a research agent working in a read-only copy of a reposito
 Your job: find the weaknesses of the harness — in its prompts or its code — that make runs fail, and show how each one leads to failure. Look for concrete problems in individual failed runs, behaviour patterns that recur across runs, and meta-observations about how the runs unfold as a whole. Name the part of the harness responsible whenever you can tell. Every finding must rest on lines you have actually read in the files.
 
 # Tools
-- bash(command): a read-only shell in the working directory. Programs: PROGRAMS. Pipes, ';', '&&', '||', $(...), for/while loops and if work. Nothing can be written (no files, no /tmp). Output longer than OUT_CHARS characters is truncated, so read big files in parts (sed -n '40,90p' FILE, head, tail) and search with grep -n.
+- bash(command): a read-only shell in the working directory. Programs: PROGRAMS. Pipes, ';', '&&', '||', $(...), for/while loops and if work. Nothing can be written (no files, no /tmp). Long output is truncated, so read big files in parts (sed -n '40,90p' FILE, head, tail) and search with grep -n.
 - The shell is bash 3.2 with macOS/BSD utilities: GNU-only options are missing (use grep -E, not grep -P; no find -printf).
 - report(kind, observation, evidence): record one finding. kind is "problem", "pattern" or "meta". evidence is a list of references "path:line" or "path:start-end"; the line numbers are those of the file itself, as grep -n PATTERN FILE or sed -n 'a,bp' FILE print them (output passed through another program has its own numbering), for example EX_EV. A file of up to 80 lines can be cited by its path alone. References are checked.
 NOTE_TOOL- finish(): end the investigation.
