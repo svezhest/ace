@@ -2,14 +2,20 @@
 WORK — рабочая копия прежней сессии (её src/ — прежняя правка). Берутся удачные прогоны вида, которые на этом src/
 идут иначе, чем в логе (смена одного текста сообщения харнесса не в счёт), и по каждому — N вызовов перед местом
 расхождения, выводом `tests/runs.py steps`. Кода прежней правки и её описания в разделе нет.
-Перепрогон — из ветки feature/check-keep-passed (его --json называет событие на месте расхождения)."""
+Перепрогон — из ветки probe/1112-CK-check-keep-passed (прежнее имя feature/check-keep-passed; его --json называет событие на
+месте расхождения). Рабочая копия ветки: git -C ~/Projects/nrhsi worktree add ~/Projects/nrhsi-probes/1112-CK-check-keep-passed
+probe/1112-CK-check-keep-passed"""
 import json
+import os
 import re
 import subprocess
 import sys
 
 W, N = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 3
-RERUN = "/Users/user/Projects/nrhsi-wt/check-keep/editor/rerun.py"
+RERUN = "/Users/user/Projects/nrhsi-probes/1112-CK-check-keep-passed/editor/rerun.py"
+if not os.path.isfile(RERUN):
+    sys.exit(f"нет {RERUN}: git -C ~/Projects/nrhsi worktree add ~/Projects/nrhsi-probes/1112-CK-check-keep-passed "
+             "probe/1112-CK-check-keep-passed")
 bench = re.search(r"R\.worker\('(\w+)'", open(f"{W}/tests/rerun.py").read()).group(1)
 r = subprocess.run([sys.executable, RERUN, "--bench", bench, "--src", f"{W}/src", "--logs", f"{W}/logs", "--json"], capture_output=True, text=True)
 div = json.loads(r.stdout.strip().splitlines()[-1])

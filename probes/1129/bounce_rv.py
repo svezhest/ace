@@ -6,7 +6,7 @@
 import json, glob, os, random, re, sys, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-WT = "/Users/user/Projects/nrhsi-wt/per-run"
+WT = "/Users/user/Projects/nrhsi-reviewer"   # 03.12: было nrhsi-wt/per-run; reviewer — потомок той ветки
 sys.path.insert(0, WT)
 from nrhsi.researcher import policy as PO, prompt as P   # noqa: E402
 PO.apply_policy("final", {})

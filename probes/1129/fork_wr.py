@@ -1,4 +1,4 @@
-"""BR3+ (29.11): развилка писателя 9B T на настоящих префиксах (runs/evw_1113, нить nrhsi-wc 87118a4): префикс до
+"""BR3+ (29.11): развилка писателя 9B T на настоящих префиксах (runs/evw_1113, нить nrhsi-writer 87118a4): префикс до
 конца хода, где модель впервые увидела отбивку с маркером; меняется только этот текст; один ход модели.
   python3 probes/1129/fork_wr.py build NAME        -> probes/1129/NAME_prefixes.json
   python3 probes/1129/fork_wr.py run NAME OUT [vars]"""

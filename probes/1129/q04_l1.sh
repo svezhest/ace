@@ -1,6 +1,6 @@
 # L1 (29.11): писатель 9B T q9c (think9c), 10 входов EV33 × seed 1, вид = полный вид оценщика (full_1112).
 # l1b — без мягких лимитов (probes/1129/l1_writer.py), потом l1a — те же лимиты, что в EV33. 3 потока; стенд с кэшем 7 ГБ.
-M=/Users/user/Projects/nrhsi; H=$M/runs/l1_1129; T=$M/runs/typed_1111; F=$M/runs/full_1112; W=/Users/user/Projects/nrhsi-wc; Q=$M/runs/q1129
+M=/Users/user/Projects/nrhsi; H=$M/runs/l1_1129; T=$M/runs/typed_1111; F=$M/runs/full_1112; W=/Users/user/Projects/nrhsi-writer; Q=$M/runs/q1129
 me=$(basename $0)
 while [ "$(ls $Q/run | grep -v "^$me$" | wc -l)" -gt 0 ]; do sleep 30; done      # стенд перезапускается — одни
 echo "$(date +%H:%M:%S) restart stand with prompt cache 7"
@@ -14,7 +14,7 @@ one() {   # $1 вход $2 плечо
   tag=${k}_$2_s1
   [ -f "$H/logs/$tag.jsonl" ] && grep -q '"type": "end"' "$H/logs/$tag.jsonl" && return
   if [ $2 = l1b ]; then run="python3 $M/probes/1129/l1_writer.py"; else run="python3 -m nrhsi.editor"; fi
-  (cd $W && $run --bench $b --view $F/$v --input-text $T/in/$i.txt --tag $tag --home $H --seed 1 \
+  (cd $W && $run --bench $b --view $F/$v --full-view $F/$v --input-text $T/in/$i.txt --tag $tag --home $H --seed 1 \
     --stand think9c --lint $M/editor/lint) > $H/$tag.out 2>&1
   echo "$(date +%H:%M:%S) $tag $(tail -n 1 $H/$tag.out | cut -c1-200)"
 }

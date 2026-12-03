@@ -43,5 +43,8 @@
 | `feature/writer-prompt-rules` (`nrhsi-wp`) | `probe/1114-EV17-writer-prompt-rules` |
 
 Данные из убранных рабочих копий: логи A/B ревьювера 31.10 (`nrhsi-wt/run-b2`, `run-base`) — `runs/archive_1031/`;
-прогоны THIN 4–6.11 (`nrhsi-wt/thin-runs`) и `editor/work` ветки thin — `runs/archive_1104_thin/`. Скрипты проб до
-03.12 (`probes/11xx`, `runs/*/*.sh`) оставлены со старыми путями как запись; живые (`probes/1201–1203`) переведены.
+прогоны THIN 4–6.11 (`nrhsi-wt/thin-runs`) и `editor/work` ветки thin — `runs/archive_1104_thin/`. Скрипты в `probes/` переведены на новые
+пути все (03.12 16:50; `q04_l1.sh` и `wt.sh` для `writer` передают `--full-view`). Ветка пробы, которой нет в трёх папках,
+— рабочая копия `~/Projects/nrhsi-probes/<имя без probe/>`, создаётся руками (`git worktree add`), скрипт без неё
+останавливается с этой командой (`probes/1112/wt.sh`, `contrast.py`). Задания в `runs/*/*.sh` — запись запусков, пути в
+них старые (14 строк в `runs/q1201/done`).

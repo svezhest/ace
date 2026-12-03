@@ -1,6 +1,6 @@
 """EV35 (19.11): пул правок 9B + отбор оценщиком, без GPU. На каждый вход есть 4 сессии писателя 9B (EV27 c9n/c9t, EV31
 h9n/h9t), их итоговые src размечены (Ok / спорно / F). Оценщик (Haiku 5.5, как в сессии писателя: обе части — логика
-`runs_v2` и промпт `prompt_edit`, сборка как nrhsi-wc review.py) судит каждый итог; отбор = итог с Ok оценщика.
+`runs_v2` и промпт `prompt_edit`, сборка как nrhsi-writer review.py) судит каждый итог; отбор = итог с Ok оценщика.
   python3 probes/1119/ev35.py [потоков]   → runs/evw_1113/ev35_haiku.jsonl (снятые теги пропускает)"""
 import json, os, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor

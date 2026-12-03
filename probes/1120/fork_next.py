@@ -3,7 +3,7 @@ tool_schemas; turn: content, reasoning, tool_calls, results.shown; note — ре
 N-й ход берётся заново с разными seed. Проверка восстановления: seed исходного хода (seed сессии + N - 1) должен
 повторить записанный ход (выборка с seed при QWEN_BATCH_INVARIANT=1; при 3+ строках в батче почти равные
 вероятности могут перевернуть токен — тогда совпадение не гарантировано).
-  cd ~/Projects/nrhsi-wc && python3 ~/Projects/nrhsi/probes/1120/fork_next.py ЛОГ N ПРОФИЛЬ K   → ЛОГ_forkN.jsonl"""
+  cd ~/Projects/nrhsi-writer && python3 ~/Projects/nrhsi/probes/1120/fork_next.py ЛОГ N ПРОФИЛЬ K   → ЛОГ_forkN.jsonl"""
 import json
 import sys
 
