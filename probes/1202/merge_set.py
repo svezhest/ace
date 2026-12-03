@@ -1,4 +1,4 @@
-"""Конвейер слияния (merge.py) на наборе пар runs/merge_1202/testset.json по очереди. Запуск из nrhsi-wc."""
+"""Конвейер слияния (merge.py) на наборе пар runs/merge_1202/testset.json по очереди. Запуск из nrhsi-writer."""
 import json, os, subprocess, sys
 M = "/Users/user/Projects/nrhsi"
 R = f"{M}/runs/merge_1202"

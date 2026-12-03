@@ -1,6 +1,6 @@
 """SYN9 (02.12): итоговая версия src/ — оценщику N раз (Haiku, оба наблюдения одним входом), вердикт большинством.
 Вход — diff против src/ вида (как out/<tag>.diff сессий) или готовый файл harness.py (--file ИМЯ=ПУТЬ, можно несколько).
-Запуск из nrhsi-wc: python3 THIS --view V --bench app --obs-a F --obs-b F --home H --tag T (--diff D | --file harness.py=P)
+Запуск из nrhsi-writer: python3 THIS --view V --bench app --obs-a F --obs-b F --home H --tag T (--diff D | --file harness.py=P)
     [--n 3]. Пишет H/out/T.check3.json и печатает строку итога."""
 import argparse, concurrent.futures as CF, json, os, shutil, subprocess, sys
 sys.path.insert(0, os.getcwd())

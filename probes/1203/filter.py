@@ -2,7 +2,7 @@
 «что в логе»: без места в коде и без починки) -> агентская сессия ревьювера 9B на вид со ВСЕМИ прогонами узла
 (проваленные + удачные) -> находит прогоны, где именно эта поломка, и правит формулировку под них -> один report:
 observation = формулировка, evidence = места по прогонам. Других тикетов фильтр не видит (автор 03.12).
-Запуск из ветки ревьювера (nrhsi-wt/per-run, feature/researcher-no-anchor):
+Запуск из ветки ревьювера (nrhsi-reviewer, reviewer):
   python3 THIS --view V --draft F --tag T --home H --seed N --stand res9t7"""
 import argparse, json, os, re, sys
 sys.path.insert(0, os.getcwd())

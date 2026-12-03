@@ -1,8 +1,8 @@
-"""Драфтер дерева v3 (03.12): сессия ревьювера 9B T (ветка feature/researcher-no-anchor) на K заданных проваленных прогонов
+"""Драфтер дерева v3 (03.12): сессия ревьювера 9B T (ветка reviewer) на K заданных проваленных прогонов
 узла (+ все удачные) -> не больше одного черновика «что в логе»: без места в коде и без починки (tree-v3 «Тикет и
 ревьювер»). Отличие от ревьювера final — только абзац задачи и строка про запись находок [моё: формулировка]; отбивки и
 напоминания выключены. Черновик — первый принятый report.
-Запуск из nrhsi-wt/per-run: python3 THIS --view V --runs 1,4,7,9,12 --tag T --home H --seed S --stand res9t7"""
+Запуск из nrhsi-reviewer: python3 THIS --view V --runs 1,4,7,9,12 --tag T --home H --seed S --stand res9t7"""
 import argparse, os, sys
 sys.path.insert(0, os.getcwd())
 from nrhsi.researcher import cfg as C, prompt as P, policy as PO, session as SE   # noqa: E402

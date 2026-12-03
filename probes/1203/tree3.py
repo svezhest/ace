@@ -1,6 +1,6 @@
 """Дерево v3 — первый пробный уровень (03.12, docs/tree-v3.md). Оркестратор поверх веток ролей, без их слияния:
-ревьювер (драфтер, фильтр) — рабочая копия nrhsi-wt/per-run (feature/researcher-no-anchor), писатель с оценщиком —
-nrhsi-wc (feature/writer-think-history), замер — раннер бенча в nrhsi (как nrhsi/tree.py v1).
+ревьювер (драфтер, фильтр) — рабочая копия nrhsi-reviewer (reviewer), писатель с оценщиком —
+nrhsi-writer (writer), замер — раннер бенча в nrhsi (как nrhsi/tree.py v1).
 
 Раскрытие узла:
   провалов F -> ceil(F / 5) драфтеров по очереди; каждому — 5 проваленных прогонов, на которых меньше всего тикетов
@@ -18,8 +18,8 @@ import argparse, concurrent.futures as CF, glob, json, math, os, random, re, shu
 from collections import Counter
 
 M = "/Users/user/Projects/nrhsi"
-R = "/Users/user/Projects/nrhsi-wt/per-run"
-W = "/Users/user/Projects/nrhsi-wc"
+R = "/Users/user/Projects/nrhsi-reviewer"
+W = "/Users/user/Projects/nrhsi-writer"
 sys.path.insert(0, M)
 sys.path.insert(0, f"{M}/tools")
 from nrhsi import tree as T1   # noqa: E402  замер узла: раннер бенча, узел без комментариев, минимальный README

@@ -2,7 +2,7 @@
 Replay записанных прогонов (как у оценщика: EI.events, после промпта) на трёх версиях: a, b и механическом слиянии.
 Общий прогон — где от лога расходятся и a, и b. В нём слияние идёт как одна из них (первое расхождение раньше),
 правка другой в этом прогоне не наступает — по определению SafeMerge (Sousa et al., 2018) это конфликт.
-Запуск из nrhsi-wc: python3 THIS --view runs/full_1112/app_r1 --bench app --a DIFF --b DIFF [--json OUT]."""
+Запуск из nrhsi-writer: python3 THIS --view runs/full_1112/app_r1 --bench app --a DIFF --b DIFF [--json OUT]."""
 import argparse, json, os, shutil, subprocess, sys, tempfile
 sys.path.insert(0, os.path.join(os.getcwd(), "probes", "1112"))
 import ev_input as EI  # noqa: E402

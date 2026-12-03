@@ -5,7 +5,7 @@
   3. Иначе (или механическое не принято) — синтез участка одним вызовом 9B с контрпримерами (syn7_region.py), цепочка
      до 3 кругов; кандидат с Ok — снова оценщику 3 раза; до --chains цепочек, первая принятая — итог.
   4. Ничего не принято — слияния нет (итог «none»), правки остаются на своих ветках.
-Запуск из nrhsi-wc: python3 THIS --a DIFF --b DIFF --obs-a F --obs-b F --bench app --view V --home H --stand think9c7
+Запуск из nrhsi-writer: python3 THIS --a DIFF --b DIFF --obs-a F --obs-b F --bench app --view V --home H --stand think9c7
     [--chains 4]. Итог — H/merge.json и H/merged.diff."""
 import argparse, json, os, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))

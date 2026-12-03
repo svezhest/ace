@@ -5,7 +5,7 @@
   - первое сообщение — оба наблюдения, diff a и diff b против предка, что слияние дало, и задача свести;
   - check — оценщик (тот же review.review), во входе оба наблюдения (obs_ab.txt); v0 с вызовом на каждое наблюдение
     отдельно остановлен: оценщик a считал правку b непрошеной поломкой.
-Запуск из nrhsi-wc: python3 THIS --a TAG_A --b TAG_B --obs-a F --obs-b F --diffs DIR <args cli без --input-text>.
+Запуск из nrhsi-writer: python3 THIS --a TAG_A --b TAG_B --obs-a F --obs-b F --diffs DIR <args cli без --input-text>.
 --check-only: без сессии, только оценщик на механическом слиянии (база сравнения).
 SYN3–SYN5 (02.12), --mode:
   mech (SYN1, по умолчанию) | files (SYN2; --files — то же) |

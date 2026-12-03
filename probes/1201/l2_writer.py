@@ -1,7 +1,7 @@
 """L2 (01.12): писатель как l1b (без мягких лимитов, полный мир) + свежий контекст после каждого Failed.
 После check с вердиктом не Ok история сбрасывается: системный промпт + первое сообщение (наблюдение) + абзац
 «где ты сейчас»: текущий diff src/ и ответ оценщика. Рассуждения, чтения и прошлые правки в истории не остаются.
-Запуск из nrhsi-wc: cd W; python3 THIS <args cli>. Круги — без потолка, кроме предохранителя оценщика RV.ROUNDS = 30."""
+Запуск из nrhsi-writer: cd W; python3 THIS <args cli>. Круги — без потолка, кроме предохранителя оценщика RV.ROUNDS = 30."""
 import os, sys
 sys.path.insert(0, os.getcwd())
 from nrhsi.editor import cfg as C, session as SE, cli, gate as GA, phase as PH, work as WK   # noqa: E402

@@ -1,8 +1,8 @@
 """D2 (03.12): драфтер на решающую поломку — может ли 9B найти момент, решивший провал (а не последний или самый
-заметный). Сессия ревьювера 9B T (ветка feature/researcher-no-anchor) на ОДИН проваленный прогон замороженного вида с
+заметный). Сессия ревьювера 9B T (ветка reviewer) на ОДИН проваленный прогон замороженного вида с
 ключом (`researcher/views/*`, ответ — «Decisive» в `eval/key/`, модели не показывается); удачные прогоны вида тоже видны.
 Один report: что случилось в решающий момент и как это привело к провалу, по логу; без починки.
-Запуск из nrhsi-wt/per-run: python3 THIS --view V --run N --tag T --home H --seed S --stand res9t7"""
+Запуск из nrhsi-reviewer: python3 THIS --view V --run N --tag T --home H --seed S --stand res9t7"""
 import argparse, os, sys
 sys.path.insert(0, os.getcwd())
 from nrhsi.researcher import cfg as C, prompt as P, policy as PO, session as SE   # noqa: E402

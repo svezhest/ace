@@ -4,7 +4,7 @@ ev_judge.call) получает оба наблюдения, функцию в �
 (masked.py) и — по --verdict — ответ оценщика на слияние; пишет функцию целиком одним ```python блоком. Функция
 вставляется в слияние, check — оценщик (Haiku, оба наблюдения). При Failed — следующий вызов: то же + своя прошлая
 функция + ответ оценщика (только последний круг). Цепочек --chains, кругов --rounds.
-Запуск из nrhsi-wc: python3 THIS --a TAG --b TAG --obs-a F --obs-b F --diffs DIR --bench app --view V --home H
+Запуск из nrhsi-writer: python3 THIS --a TAG --b TAG --obs-a F --obs-b F --diffs DIR --bench app --view V --home H
     --stand think9c7 [--verdict mech.check.json] [--chains 8 --rounds 3 --par 2]."""
 import argparse, ast, concurrent.futures as CF, json, os, re, shutil, subprocess, sys, tempfile, time
 sys.path.insert(0, os.getcwd())

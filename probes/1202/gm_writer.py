@@ -3,7 +3,7 @@
 наблюдение, под которое правка сделана), a слита с b (при текстовом конфликте — маркеры в src/, слияние не завершено).
 Логов, replay, оценщика нет: finish кончает сессию. bash — только чтение, плюс git (чтение) и python3, писать можно
 только в scratch/. Примеров синтетики не даём. Лимиты — как l1b.
-Запуск из nrhsi-wc: python3 THIS --a A.diff --b B.diff --obs-a F --obs-b F --bench B --view V --tag T --home H --seed N
+Запуск из nrhsi-writer: python3 THIS --a A.diff --b B.diff --obs-a F --obs-b F --bench B --view V --tag T --home H --seed N
 --stand think9c7 --lint L [--dry]."""
 import argparse, os, re, shutil, subprocess, sys, tempfile
 sys.path.insert(0, os.getcwd())

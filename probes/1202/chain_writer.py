@@ -2,7 +2,7 @@
 если писатель k кончил свой цикл без Ok оценщика. Получает: задачу (наблюдение) как обычно; src/ — харнесс после
 писателя k; примечание, что эта попытка исправить сработала неверно; выход последнего оценщика (по последнему харнессу).
 Истории писателя k нет. Лимиты — как l1b/L2 (без мягких лимитов), без сброса внутри сессии.
-Запуск из nrhsi-wc: python3 THIS --prev-diff D --prev-log L <args cli>; без --prev-* — первый писатель (= l1b)."""
+Запуск из nrhsi-writer: python3 THIS --prev-diff D --prev-log L <args cli>; без --prev-* — первый писатель (= l1b)."""
 import argparse, json, os, subprocess, sys
 sys.path.insert(0, os.getcwd())
 from nrhsi.editor import cfg as C, session as SE, cli, work as WK   # noqa: E402
