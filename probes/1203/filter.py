@@ -66,6 +66,21 @@ PO.apply_policy("final", {"BOUNCE_AFTER": None, "DRAFT_AT": None, "REMIND_EVERY"
 progs = sorted(C.ALLOWED)
 P.SYSTEM = SYSTEM.replace("PROGRAMS", ", ".join(progs)).replace("SCRATCH/", C.SCRATCH_DIR + "/")
 P.first_user = lambda: FIRST.format(draft=draft_text(a.draft))
+
+# 03.12 (F1 cycle_s2): прогоны назвал в observation, а в evidence — одна строка src/; тикет без прогонов T3 отсеивает.
+# Отказ в стандартной форме по контракту из SYSTEM (evidence — по элементу на прогон), не новое правило.
+from nrhsi.researcher import tools as TL   # noqa: E402
+_base_errors = TL._report_errors
+
+
+def _report_errors(kind, obs, ev, root):
+    errs, norm = _base_errors(kind, obs, ev, root)
+    if not errs and not any(re.search(r"logs/run_\d+\.jsonl", str(e)) for e in norm or ev or []):
+        errs = ["evidence: no item points to a run log. Expected one item per run: \"logs/run_N.jsonl:LINES\""]
+    return errs, norm
+
+
+TL._report_errors = _report_errors
 failed = [r["run"] for r in V.results_rows() if not r["ok"]]
 if a.dry:
     print(P.SYSTEM); print("-----"); print(P.first_user()); print("failed:", failed)
