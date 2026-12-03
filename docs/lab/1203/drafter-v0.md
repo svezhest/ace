@@ -20,3 +20,14 @@
 `tree3.py` `reviewer_role` берёт `rep[0]` — первый принятый. **ticket3 = report #1 f3, с теми номерами строк, которые
 сессия сама потом исправила** (`run_2.jsonl:7-11` в ticket3.txt:21); ticket1 = report #1 f1. Отклонённые проверкой
 report (f2 ×2, f4, f5, d5) не в счёт — исправлены и приняты следующим ходом.
+
+## `runs grep` молча понимает `\|` буквально
+`nrhsi/bin/runs` `cmd_grep`: шаблон — регулярка Python (`re.compile`), а модель пишет как в grep (BRE: `\|` =
+«или»). В Python `\|` — буквальная черта, совпадений нет, ответ — «no matches for …», без намёка на диалект. Флаги
+`-E`/`-n` принимаются молча — инструмент выдаёт себя за grep. В T3 + F1: 14 вызовов `runs grep`, 4 с `\|`, все в d0:
+- ход 1: `runs grep -i "error\|traceback\|step limit" logs/run_18.jsonl` → «no matches», а в run 18 есть `step limit`
+  (последняя строка) и 2 строки с error/traceback;
+- ход 8: `runs grep -c "complete_task\|…"` по всем прогонам → нули;
+- ход 15: `runs grep -n "complete_task\|supervisor" logs/run_18.jsonl` → «no matches», хотя в ходе 9 обычный grep
+  нашёл в run 18 16 строк с supervisor.
+Сессия получила противоречащие друг другу ответы и строила на них «run 18 до задачи не дошёл» (ход 22).
