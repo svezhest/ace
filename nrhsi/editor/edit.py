@@ -1,5 +1,6 @@
 """edit(path, old_string, new_string): одна замена в копии src/ -> текст для модели и запись в лог; отказ — с причиной."""
 import os
+import re
 
 from . import cfg as C
 from . import lint as LI
@@ -54,30 +55,62 @@ def locate(path, root, rec):
     return rel, full, exists, text
 
 
-def replace(text, exists, old, new, rel, full):
-    """-> (новый текст файла, строка начала замены, считая от 0)."""
+def find_spans(text, old):
+    """Места old_string в файле -> ([(начало, конец)], по пробелам ли). Сначала дословно. Если дословно нет —
+    с точностью до пробельных символов (03.12, автор: базовое сопоставление по пробелам, как в открытых
+    реализациях edit): слова old_string идут в файле в том же порядке, а между ними — любые пробелы, табуляции и
+    переводы строк; место — от первого слова до последнего."""
+    spans, i = [], text.find(old)
+    while i >= 0:
+        spans.append((i, i + len(old)))
+        i = text.find(old, i + 1)
+    if spans:
+        return spans, False
+    words = old.split()
+    if not words:
+        return [], False
+    # край-слово не должно оказаться серединой другого слова: «x» не находит себя внутри «max»
+    rx = re.compile((r"(?<!\w)" if re.match(r"\w", words[0]) else "") + r"\s+".join(map(re.escape, words))
+                    + (r"(?!\w)" if re.search(r"\w$", words[-1]) else ""))
+    return [m.span() for m in rx.finditer(text)], True
+
+
+def replace(text, exists, old, new, rel, full, rec):
+    """-> (новый текст файла, строка начала замены считая от 0, заменённый кусок файла или None — правки нет)."""
     if old == "":
         if text:
             raise Refused("empty_old", f"old_string is empty, but {rel} is not empty; copy the text to replace from it.")
         if not exists and not os.path.isdir(os.path.dirname(full)):
             raise Refused("path", f"the directory of {rel} does not exist.")
-        return new, 0
+        if new == "":
+            raise Refused("same", "old_string and new_string are both empty, so there is nothing to change.")
+        return new, 0, ""
     if not exists:
         raise Refused("missing", f"{rel} does not exist.")
-    n = text.count(old)
+    spans, loose = find_spans(text, old)
+    n = len(spans)
     if n == 0:
         raise Refused("not_found", f"old_string does not occur in {rel}; it must be copied exactly from the "
                                    "file's current text." + mismatch(text, old))
     if n > 1:
-        starts, i = [], text.find(old)
-        while i >= 0:
-            starts.append(text.count("\n", 0, i) + 1)
-            i = text.find(old, i + 1)
+        starts = [text.count("\n", 0, a) + 1 for a, _ in spans]
         raise Refused("multiple", f"old_string occurs {n} times in {rel} (starting at lines "
                                   f"{', '.join(map(str, starts[:10]))}); include more of the neighbouring text so "
                                   "that it occurs once.")
-    i = text.find(old)
-    return text[:i] + new + text[i + len(old):], text.count("\n", 0, i)
+    a, b = spans[0]
+    rec["loose"] = loose
+    a_line = text.count("\n", 0, a)
+    if old == new:      # 03.12, автор: сначала ищем old_string; он есть и new_string тот же — правки нет, это не отказ
+        rec["at_lines"] = (a_line + 1, text.count("\n", 0, b) + 1)
+        return text, a_line, None
+    if loose:           # края: пробельные символы, которыми old_string начинается и кончается, в место не входят
+        lead, trail = old[:len(old) - len(old.lstrip())], old[len(old.rstrip()):]
+        if lead and new.startswith(lead):
+            new = new[len(lead):]
+        if trail and new.endswith(trail):
+            new = new[:len(new) - len(trail)]
+        rec["new_written"] = new
+    return text[:a] + new + text[b:], a_line, text[a:b]
 
 
 def check_syntax(newtext, rel, rec):
@@ -130,9 +163,15 @@ def do_edit(args, root, st):
             if not isinstance(v, str):
                 raise Refused("args", f"{k}: Expected type: string, got: {type(v).__name__}.")
         rel, full, exists, text = locate(path, root, rec)
-        if old == new:
-            raise Refused("same", "old_string and new_string are the same, so there is nothing to change.")
-        newtext, a_line = replace(text, exists, old, new, rel, full)
+        newtext, a_line, was = replace(text, exists, old, new, rel, full, rec)
+        if was is None:
+            a, b = rec["at_lines"]
+            rec["noop"] = True
+            st["edit_noop"] = st.get("edit_noop", 0) + 1
+            where = f"line {a}" if a == b else f"lines {a}-{b}"
+            return (f"Warning: nothing was changed. old_string is in {rel} at {where}, and new_string is the same "
+                    f"text, so {rel} is as it was."), rec
+        new = rec.pop("new_written", new)
         check_syntax(newtext, rel, rec)
     except Refused as e:
         rec["fail"] = e.kind
@@ -144,4 +183,9 @@ def do_edit(args, root, st):
     rec["created"] = not exists
     note = LI.lint_note(text if exists else "", newtext, rel)
     rec["lint"] = note.strip() or None
-    return shown(newtext, new, a_line, rel, exists) + note, rec
+    loose = ""
+    if rec.get("loose"):    # сопоставлено по пробелам: модель должна знать, что заменён не дословный old_string
+        st["edit_loose"] = st.get("edit_loose", 0) + 1
+        loose = (f"old_string was not in {rel} exactly: it matched once when spaces and line breaks were not "
+                 "compared, and that text was replaced. ")
+    return loose + shown(newtext, new, a_line, rel, exists) + note, rec
