@@ -47,19 +47,23 @@ def _haiku(system, user):
 
 
 def full_and_work():
-    """-> (полный вид узла C.FULL_VIEW, его копия с tests/runs.py — для шагов прогонов). Копия собирается в C.HERE/chk
-    один раз на вид. Пути нет или в нём нет прогонов — исключение."""
+    """-> (полный вид узла C.FULL_VIEW, его копия с tests/runs.py — для шагов прогонов). Копия лежит в C.HERE/chk под
+    ключом от содержимого: src/, logs/ и текст runs.py. Перемер узла (новые логи при том же src) или новая версия runs
+    дают новый ключ и новую копию — старая не подхватится. Пути нет или в нём нет прогонов — исключение."""
+    import hashlib
     from . import work as WK
     full = C.FULL_VIEW
     if not full or not os.path.isfile(os.path.join(full, "logs", "results.jsonl")):
         raise FileNotFoundError(f"оценщик: нет прогонов узла в {full}/logs (--full-view)")
-    work = os.path.join(C.HERE, "chk", WK.tree_hash(f"{full}/src")[:12] + "_" + os.path.basename(full))
+    runs_src = WK.runs_py()
+    key = hashlib.sha256("\0".join((WK.tree_hash(f"{full}/src"), WK.tree_hash(f"{full}/logs"), runs_src)).encode())
+    work = os.path.join(C.HERE, "chk", f"{os.path.basename(full)}_{key.hexdigest()[:16]}")
     if not os.path.isdir(work):
         import shutil
         tmp = f"{work}.tmp{os.getpid()}"
         os.makedirs(f"{tmp}/tests")
         shutil.copytree(f"{full}/logs", f"{tmp}/logs")
-        open(f"{tmp}/tests/runs.py", "w").write(WK.runs_py())
+        open(f"{tmp}/tests/runs.py", "w").write(runs_src)
         try:
             os.rename(tmp, work)
         except OSError:          # другой писатель успел первым
