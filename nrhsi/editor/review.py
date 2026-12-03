@@ -46,8 +46,36 @@ def _haiku(system, user):
             "models": list(d.get("modelUsage") or {})}
 
 
-FULL = os.path.join(ROOT, "runs", "full_1112")        # полные виды: все прогоны (src тот же, что у видов писателя)
-WORK = os.path.join(ROOT, "runs", "evw_1113", "chk")  # копии полных видов с tests/runs.py — для шагов прогонов
+FULL = os.path.join(ROOT, "runs", "full_1112")        # полные виды проб до 03.12: все прогоны (src тот же, что у видов писателя)
+WORK = os.path.join(ROOT, "runs", "evw_1113", "chk")  # их копии с tests/runs.py — для шагов прогонов
+
+
+def full_and_work():
+    """-> (полный вид узла, его копия с tests/runs.py). С C.FULL_VIEW (узел графа) копия собирается в C.HERE/chk один раз;
+    без — виды проб до 03.12 по имени вида писателя. Нет вида — исключение (03.12: в графе оценщик молча падал на каждом check)."""
+    name = os.path.basename(C.VIEWS[C.BENCH])
+    if not C.FULL_VIEW:
+        full, work = os.path.join(FULL, name), os.path.join(WORK, name)
+    else:
+        from . import work as WK
+        full = C.FULL_VIEW
+        if not os.path.isfile(os.path.join(full, "logs", "results.jsonl")):
+            raise FileNotFoundError(f"оценщик: нет прогонов узла в {full}/logs (--full-view)")
+        work = os.path.join(C.HERE, "chk", WK.tree_hash(f"{full}/src")[:12] + "_" + os.path.basename(full))
+        if not os.path.isdir(work):
+            import shutil
+            tmp = f"{work}.tmp{os.getpid()}"
+            os.makedirs(f"{tmp}/tests")
+            shutil.copytree(f"{full}/logs", f"{tmp}/logs")
+            open(f"{tmp}/tests/runs.py", "w").write(WK.runs_py())
+            try:
+                os.rename(tmp, work)
+            except OSError:          # другой писатель успел первым
+                shutil.rmtree(tmp)
+    for d in (full, work):
+        if not os.path.isfile(os.path.join(d, "logs", "results.jsonl")):
+            raise FileNotFoundError(f"оценщик: нет прогонов узла в {d}/logs (нужен --full-view)")
+    return full, work
 ROUNDS = 30              # предохранитель: после стольких вердиктов check завершает как есть (писателю не печатается; 15.11 — check зовут чаще)
 
 
@@ -58,8 +86,7 @@ def _obs(path):
 
 def review(run):
     """-> (ok, текст для писателя, запись для лога)."""
-    view = os.path.basename(C.VIEWS[C.BENCH])
-    full, work, obs = os.path.join(FULL, view), os.path.join(WORK, view), _obs(C.REVIEW_OBS)
+    (full, work), obs = full_and_work(), _obs(C.REVIEW_OBS)
     final = EI.ES.read_src(os.path.join(run.root, "src"))
     prof = None if STAND == "haiku" else json.load(open(os.path.join(ROOT, "stands", STAND + ".json")))
     tag = f"{os.path.basename(run.root)}_{run.st['tool_calls']}"
