@@ -5,6 +5,9 @@
 # писатель k кончил без Ok оценщика; до 3 писателей. Ожидание — docs/lab/1203/GW1-writer-git-chain.md.
 M=/Users/user/Projects/nrhsi; H=$M/runs/rn1_1203; T=$M/runs/typed_1111; F=$M/runs/full_1112; W=/Users/user/Projects/nrhsi-probes/1203-RN-runs-edit
 mkdir -p $H
+# очередь q1201 пускает два задания сразу: ждём конца GW1 по строке в её журнале, иначе на стенде было бы шесть потоков
+until grep -q "end 15_gw1.sh" $M/runs/q1201/queue.log; do sleep 60; done
+echo "$(date +%H:%M:%S) GW1 кончилась, RN1 стартует"
 (cd $W && python3 -c "import stand,sys; stand.check(stand.load('think9c7'), ['agent','executor'])") || { bash $M/probes/1129/stand9q7.sh || exit 1; }
 ok_last() { python3 -c "
 import json,sys
