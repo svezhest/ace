@@ -5,9 +5,12 @@
 # писатель k кончил без Ok оценщика; до 3 писателей. Ожидание — docs/lab/1203/GW1-writer-git-chain.md.
 M=/Users/user/Projects/nrhsi; H=$M/runs/rn1_1203; T=$M/runs/typed_1111; F=$M/runs/full_1112; W=/Users/user/Projects/nrhsi-probes/1203-RN-runs-edit
 mkdir -p $H
-# очередь q1201 пускает два задания сразу: ждём конца GW1 по строке в её журнале, иначе на стенде было бы шесть потоков
-until grep -q "end 15_gw1.sh" $M/runs/q1201/queue.log; do sleep 60; done
-echo "$(date +%H:%M:%S) GW1 кончилась, RN1 стартует"
+# 04.12 00:45, автор: RN1 пустить сразу, GW1 доделывает только начатые сессии (ей поставлен STOP); видеокарту отдать в
+# 12:30 по часам ноутбука (9:30 UTC), «метку надо поставить раньше, все тогда делаем gracefully».
+# Потоков на стенде три: поток n RN1 стартует, когда идущих сессий GW1 осталось не больше 3-n.
+# После DL новый писатель не стартует: идущим сессиям остаётся 5,5 часа до 12:30.
+DL=$(date -j -f "%d.%m.%Y %H:%M" "04.12.2026 07:00" +%s)
+gw_running() { pgrep -f "gw_chain_writer.py" | wc -l | tr -d ' '; }
 (cd $W && python3 -c "import stand,sys; stand.check(stand.load('think9c7'), ['agent','executor'])") || { bash $M/probes/1129/stand9q7.sh || exit 1; }
 ok_last() { python3 -c "
 import json,sys
@@ -22,6 +25,7 @@ one() {
   pdiff=; plog=
   for n in 1 2 3; do
     [ -f $H/STOP ] && { echo "$(date +%H:%M:%S) $k: STOP — новый писатель не стартует"; return; }
+    [ "$(date +%s)" -ge "$DL" ] && { echo "$(date +%H:%M:%S) $k: срок 07:00 прошёл — новый писатель не стартует"; return; }
     tag=${k}_rn${n}_s1
     if ! { [ -f "$H/logs/$tag.jsonl" ] && grep -q '"type": "end"' "$H/logs/$tag.jsonl"; }; then
       prev=""; [ $n -gt 1 ] && prev="--prev-diff $pdiff --prev-log $plog"
@@ -36,11 +40,15 @@ one() {
   done
   echo "$(date +%H:%M:%S) $k: три писателя без Ok"
 }
-# три потока; 00 и 14 (цепочки в CH1) — сразу, 04 (самый долгий в CH1) — после трёх коротких
-(one 00; one 03; one 07) &
-sleep 20
-(one 14; one 01; one 06) &
-sleep 20
-(one 05; one t4; one 09; one 04) &
+# три потока в порядке GW1; каждый ждёт свободного места на стенде
+lane() {
+  n=$1; shift
+  until [ "$(gw_running)" -le $((3 - n)) ]; do sleep 30; done
+  echo "$(date +%H:%M:%S) поток $n стартует (сессий GW1 идёт: $(gw_running))"
+  for k in "$@"; do one $k; done
+}
+lane 1 00 03 07 &
+lane 2 14 01 06 &
+lane 3 05 t4 09 04 &
 wait
 echo "$(date +%H:%M:%S) RN1 done"
