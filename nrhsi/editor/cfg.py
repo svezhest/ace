@@ -15,8 +15,8 @@ LINT = None              # каталог с pyflakes (pip install --target), п
 SMOKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "smoke")   # smoke/<бенч>.py -> tests/smoke.py копии
 BENCH = None             # --bench (work.build_work)
 REVIEW_OBS = None        # файл наблюдения (--input-text): его же получает оценщик на finish
-FULL_VIEW = None         # --full-view: вид со ВСЕМИ прогонами узла — на нём оценщик перепрогоняет правку; None —
-                         # runs/full_1112/<имя вида> (пробы до 03.12, где у писателя вид с частью прогонов)
+FULL_VIEW = None         # --full-view: вид со всеми прогонами узла — на нём оценщик перепрогоняет правку (путь даёт
+                         # вызывающий: граф — вид узла; пробы до 03.12 — runs/full_1112/<вид>)
 TICKET = None            # --ticket: {change_expected: prompt|control|any, runs, keep} — ожидание ревьювера; проверка после правки
 
 BASH_LIMIT = 100         # вызовов bash; потом — финальные ходы. 14.11: предохранитель, писателю не называется (было 25 в промпте — якорь)

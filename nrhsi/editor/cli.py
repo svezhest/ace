@@ -21,8 +21,8 @@ def parse_args():
     ap.add_argument("--rlogs", default=C.RLOGS, help="логи сессий ревьювера (для --input)")
     ap.add_argument("--ticket", help="json тикета {change_expected, runs, keep}: ожидание ревьювера — абзац в наблюдении "
                     "и проверка после каждой правки")
-    ap.add_argument("--full-view", help="вид со всеми прогонами узла для оценщика (узел графа — сам --view); по умолчанию — "
-                    "runs/full_1112/<имя вида>")
+    ap.add_argument("--full-view", required=True, help="вид со всеми прогонами узла: на нём оценщик перепрогоняет правку "
+                    "(узел графа — сам --view)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--tag", required=True)
     ap.add_argument("--stand", default="default", help="профиль стенда (stands/<имя>.json): модель и генерация")
@@ -45,7 +45,7 @@ def main():
         C.VIEWS[a.bench] = os.path.realpath(os.path.expanduser(a.view))
     view = C.VIEWS[a.bench]
     C.BENCH = a.bench
-    C.FULL_VIEW = os.path.realpath(os.path.expanduser(a.full_view)) if a.full_view else None
+    C.FULL_VIEW = os.path.realpath(os.path.expanduser(a.full_view))
     if not a.dry:
         from . import review as RV
         RV.full_and_work()       # 03.12: вида для оценщика нет — падать на старте, а не на каждом check
