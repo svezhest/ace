@@ -5,7 +5,8 @@ import os
 from .. import researcher as F
 
 # 30.10: механика bash — исследователя (политика final: python3, heredoc), «/» = корень копии.
-F.apply_policy("final", {"RUNS_TOOL": False, "SCRATCH": False})   # 31.10: scratch/ — только у исследователя
+F.apply_policy("final", {"RUNS_TOOL": True, "SCRATCH": False})   # 03.12 (RN): runs — программа песочницы (bin/runs)
+#   # 31.10: scratch/ — только у исследователя
 
 HERE = None              # каталог сессий: logs/, out/, work/ (--home)
 BENCHES = ("alf", "app")

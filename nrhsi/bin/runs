@@ -1,48 +1,40 @@
-#!/Library/Developer/CommandLineTools/usr/bin/python3
-"""runs — навигация по логам вида: logs/run_N.jsonl (одна строка = одно сообщение) и logs/results.jsonl.
-Сообщение печатается сырой строкой jsonl как есть, номер сообщения = номер строки файла. О бенчмарке ничего не
-знает, только читает. Запускается в песочнице исследователя (PATH = nrhsi/bin:...); интерпретатор — CLT python 3.9
-(/usr/bin/python3 — обёртка xcode-select, в песочнице не работает)."""
+#!/Users/user/.local/share/uv/python/cpython-3.11.11-macos-aarch64-none/bin/python3.11
+"""runs — прогоны из logs/ по событиям (03.12, набросок автора: docs/lab/1203/RN-runs-edit.md в nrhsi).
+Событие = строка logs/run_N.jsonl, его номер = номер строки. Вид события: prompt (всё до первого ответа модели),
+model, env, harness, bridge; think — размышление модели, если оно записано в логе. О бенчмарке ничего не знает.
+
+Отборы: прогоны (номера, --outcome), события (--from/--to), вид (--event, -ВИД — кроме), текст (grep ...).
+Режимы (--format): oneline — событие одной строкой; medium / full — заголовок события и текст под ним (medium
+вырезает середину длинного); json — строки лога дословно.
+Вывод читает модель (stdout — тот, что ловит харнесс: RUNS_STDOUT) — режим по умолчанию oneline, шапка, страница,
+подсказки. Вывод идёт дальше в конвейер — режим по умолчанию full, только строки, целиком.
+В песочнице `runs` — функция пролога (python3 $NRHSI_SYS/runs); из xargs и python3 — сам этот файл: первая строка —
+тот же python3, что bin/python3 (cfg.PY_LINK), другого интерпретатора песочница не запускает."""
 import json
 import os
 import re
-import shlex
+import subprocess
 import sys
 
 sys.dont_write_bytecode = True
-OUT = int(os.environ.get("RUNS_OUT_CHARS") or 8000)   # = fsr OUT_CHARS: больше — fsr обрежет вывод вслепую
-PART = 4000                                           # столько символов одного сообщения за раз
-CTX = 150                                             # grep: символов вокруг совпадения
-SNIP_MAX = 600
-PER_MSG = 3                                           # grep: сниппетов на сообщение, дальше — счёт
-RESERVE = 300                                         # место под метку продолжения
-FORMAT = os.environ.get("RUNS_FORMAT") or "raw"       # raw: строка jsonl как есть; text: поля сообщения текстом
-
-HELP = """runs — the run logs, message by message (a message = one line of logs/run_N.jsonl, printed FMT)
-
-  runs                          list runs: result, reason, size
-  runs show N 40-45             messages 40-45 (= lines 40-45 of logs/run_N.jsonl)
-  runs show N --tail 6          the last 6 messages
-  runs grep -i "error" N M      matches in runs N and M, with message numbers
-  runs steps N                  one line per model call: what it sent and what came back
-
-runs show N [A | A-B | A B | A-] [--tail K] [--role R[,R]] [--event E[,E]] [--chars A-B]
-  Each message: a header '--- 12 assistant (1830 chars)' and the message under it (FMT).
-  If the log is a stream of events, the header names the event ('--- 12 model assistant', '--- 13 bridge execute');
-  --event bridge,model shows only those events.
-  A message longer than 4000 characters is shown 4000 at a time: runs show N 12 --chars 4001- shows the next part.
-  A long output stops at a message boundary and ends with the command that continues it.
-runs grep [-i] [-c] PATTERN [N ...]
-  PATTERN is a regular expression (Python syntax) searched in the messages (FMT) of all runs, or of runs N ...
-  Each match: logs/run_N.jsonl:LINE role: ...150 characters on each side...
-  -i  ignore case;  -c  count matches in each run;  -E, -n  accepted, change nothing (PATTERN is always an
-  extended regular expression, line numbers are always shown).
-runs steps N [A-B]
-  The run's opening lines (the fields of its first events), then one line per model call: the call number,
-  @ the log line, what the model sent (its tool call arguments, or the first line of its code or text), then
-  → the first line of the env message that followed, and [..] other events before the next call (records
-  without a message that follow most calls are not marked; the header names them). Last: the log's last line.
-  A-B selects model calls.
+OUT = int(os.environ.get("RUNS_OUT_CHARS") or 8000)   # столько харнесс показывает модели; больше — обрежет вслепую
+PAGE = OUT - 400                                      # место под шапку и подсказки
+NL = "⏎"                                         # ⏎ — перевод строки внутри события в режиме oneline
+ONE_W, MED_K, MED_W = 80, 15, 300
+KINDS = ("prompt", "model", "env", "harness", "bridge")
+FORMATS = ("oneline", "medium", "full", "json")
+OWN = ("--outcome", "--event", "--from", "--to", "--format")
+GREP_VALUE = set("ABCefm")                            # опции grep со значением
+EXAMPLES = """examples:
+  runs                                      the runs: number, outcome, events
+  runs --outcome failed                     only the failed ones (also: ok, or a reason from the list)
+  runs 6                                    run 6, one line per event
+  runs 6 --from 40 --to 45 --format full    events 40-45 with their whole text
+  runs 6 --from -3 --format medium          the last three events; a long text is cut in the middle
+  runs 6 --event prompt --format medium     what the model got before its first reply
+  runs 6 --event model,harness              only these kinds of events (-KIND leaves a kind out)
+  runs 6 grep -i "error"                    grep over the whole text of run 6
+  runs --outcome failed grep -c "error" --event env     a count for each failed run
 """
 
 
@@ -62,604 +54,343 @@ def find_logs():
         d = up
 
 
-def run_files(logs):
-    out = {}
-    for f in os.listdir(logs):
-        m = re.fullmatch(r"run_(\d+)\.jsonl", f)
-        if m:
-            out[int(m.group(1))] = os.path.join(logs, f)
-    return dict(sorted(out.items()))
+def results(logs):
+    out = []
+    with open(os.path.join(logs, "results.jsonl"), encoding="utf-8") as f:
+        for l in f:
+            if l.strip():
+                out.append(json.loads(l))
+    return out
 
 
-def read_lines(path):
-    with open(path, encoding="utf-8", errors="replace", newline="") as f:
-        t = f.read()
-    lines = t.split("\n")
+def outcome(r):
+    return "ok" if r.get("ok") else f"failed: {r.get('reason')}"
+
+
+def read_run(logs, run):
+    """-> строки лога дословно (без перевода строки в конце)."""
+    with open(os.path.join(logs, f"run_{run}.jsonl"), encoding="utf-8", errors="replace", newline="") as f:
+        lines = f.read().split("\n")
     if lines and lines[-1] == "":
         lines.pop()
     return lines
 
 
-def role_of(line):
-    try:
-        o = json.loads(line)
-    except ValueError:
-        return "(not JSON)"
-    if isinstance(o, dict) and isinstance(o.get("event"), str):          # лог-поток событий: «event call/role»
-        m = o.get("message")
-        sub = o.get("call") if o["event"] == "bridge" else m.get("role") if isinstance(m, dict) else None
-        return o["event"] + (f" {sub}" if isinstance(sub, str) else "")
-    r = o.get("role") if isinstance(o, dict) else None
-    return r if isinstance(r, str) else "?"
-
-
-def event_of(line):
-    try:
-        o = json.loads(line)
-    except ValueError:
-        return None
-    return o.get("event") if isinstance(o, dict) else None
-
-
-def as_text(line):
-    """FORMAT=text: поля сообщения текстом, без раскодирования действий. content — как есть (строка без экранов);
-    у вызова — имя и строка arguments ровно теми символами, что написала модель; прочие поля — key: value."""
-    try:
-        o = json.loads(line)
-    except ValueError:
-        return line
-    if not isinstance(o, dict):
-        return line
-    out = []
-    c = o.get("content")
-    out.append(c if isinstance(c, str) else "(no content)" if c is None else json.dumps(c, ensure_ascii=False))
-    for tc in o.get("tool_calls") or []:
-        f = tc.get("function") if isinstance(tc, dict) else None
-        if isinstance(f, dict):
-            a = f.get("arguments")
-            out.append(f"tool call: {f.get('name')} {a if isinstance(a, str) else json.dumps(a, ensure_ascii=False)}")
+def body(rec):
+    """Запись лога -> строки текста события, без экранирования."""
+    m = rec.get("message")
+    if isinstance(m, dict):
+        c = m.get("content")
+        out = c.rstrip("\n").split("\n") if isinstance(c, str) and c else []
+        for tc in m.get("tool_calls") or []:
+            f = tc.get("function") or {}
+            out.append(f"tool call {f.get('name')}: {f.get('arguments')}")
+        return out or [""]
+    head, rest = [], []
+    for k, v in rec.items():
+        if k == "event":
+            continue
+        if k == "call" and isinstance(v, str):
+            head.insert(0, v)
+        elif isinstance(v, dict):
+            for kk, vv in v.items():
+                ls = (vv if isinstance(vv, str) else json.dumps(vv, ensure_ascii=False)).rstrip("\n").split("\n")
+                rest += [f"{k}.{kk}: {ls[0]}"] + ls[1:]
+        elif isinstance(v, str) and "\n" in v:
+            rest += [f"{k}:"] + v.rstrip("\n").split("\n")
         else:
-            out.append(f"tool call: {json.dumps(tc, ensure_ascii=False)}")
-    for k, v in o.items():
-        if k not in ("role", "content", "tool_calls"):
-            out.append(f"{k}: {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}")
-    return "\n".join(out)
+            head.append(f"{k}: {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}")
+    return ([", ".join(head)] if head else []) + rest or [""]
 
 
-def view(line):
-    return as_text(line) if FORMAT == "text" else line
-
-
-def run_no(tok):
-    m = re.fullmatch(r"(?:(?:\./)?(?:logs/)?run_)?(\d+)(?:\.jsonl)?", tok)
-    if not m:
-        raise Err(f"'{tok}' is not a run number")
-    return int(m.group(1))
-
-
-def _first_run(args, cmd):
-    """Номер run — первым после show/steps; стоит не там -> usage и та же команда с номером на месте."""
-    try:
-        return run_no(args[0])
-    except Err:
-        pass
-    for j, x in enumerate(args[1:], 1):
-        if args[j - 1] in ("--tail", "--role", "--event", "--chars"):
-            continue                                        # значение опции, не номер run
-        try:
-            run_no(x)
-        except Err:
-            continue
-        fixed = [args[j]] + args[:j] + args[j + 1:]
-        raise Err(f"'{args[0]}' is not a run number; usage: runs {cmd} N ...  e.g. runs {cmd} "
-                  + " ".join(shlex.quote(a) for a in fixed))
-    return run_no(args[0])
-
-
-def get_run(logs, n):
-    p = os.path.join(logs, f"run_{n}.jsonl")
-    if not os.path.isfile(p):
-        raise Err(f"there is no logs/run_{n}.jsonl here (runs lists the runs)")
-    return read_lines(p)
-
-
-# ---------------------------------------------------------------- runs
-
-def cmd_list(logs):
-    files = run_files(logs)
-    rows, seen = [], set()
-    for l in read_lines(os.path.join(logs, "results.jsonl")):
-        if not l.strip():
-            continue
+def events(logs, run):
+    """-> [(n, kind, role, lines, raw)]. До первого ответа модели вид — prompt, чьё бы событие ни было.
+    Размышление модели (message.reasoning / reasoning_content), если оно есть, — отдельным видом think с тем же n."""
+    raws = read_run(logs, run)
+    recs = []
+    for i, l in enumerate(raws):
         try:
             r = json.loads(l)
         except ValueError:
-            continue
-        n = r.get("run") if isinstance(r, dict) else None
-        if not isinstance(n, int):
-            continue
-        seen.add(n)
-        rows.append((n, json.dumps(r.get("ok")), str(r.get("reason", ""))))
-    rows += [(n, "?", "(not in results.jsonl)") for n in files if n not in seen]
-    table = [("run", "ok", "reason", "messages", "chars")]
-    for n, ok, reason in rows:
-        if n in files:
-            ls = read_lines(files[n])
-            table.append((str(n), ok, reason, str(len(ls)), str(sum(len(x) for x in ls))))
-        else:
-            table.append((str(n), ok, reason, "-", "-"))
-    w = [max(len(r[i]) for r in table) for i in range(5)]
+            r = {"event": "?", "text": l}
+        recs.append(r if isinstance(r, dict) else {"event": "?", "text": l})
+    first = next((i for i, r in enumerate(recs) if r.get("event") == "model"), len(recs))
     out = []
-    for r in table:
-        out.append(f"{r[0]:>{w[0]}}  {r[1]:<{w[1]}}  {r[2]:<{w[2]}}  {r[3]:>{w[3]}}  {r[4]:>{w[4]}}")
-    return "\n".join(out) + "\n"
+    for i, (r, raw) in enumerate(zip(recs, raws)):
+        m = r.get("message") if isinstance(r.get("message"), dict) else {}
+        kind = "prompt" if i < first else str(r.get("event"))
+        if kind == "model":
+            th = m.get("reasoning") or m.get("reasoning_content")
+            if isinstance(th, str) and th.strip():
+                out.append((i + 1, "think", None, th.rstrip("\n").split("\n"), None))
+        out.append((i + 1, kind, m.get("role"), body(r), raw))
+    return out, len(recs), first
 
 
-# ---------------------------------------------------------------- runs show
-
-def parse_range(tok, total):
-    m = re.fullmatch(r"(\d+)(?:(-)(\d*))?", tok)
-    a = int(m.group(1))
-    b = a if not m.group(2) else int(m.group(3)) if m.group(3) else total
-    return a, b
-
-
-def cmd_show(logs, args):
-    if not args:
-        raise Err("usage: runs show N [A-B] [--tail K] [--role R[,R]] [--chars A-B]")
-    n = _first_run(args, "show")
-    lines = get_run(logs, n)
-    total = len(lines)
-    rng = tail = roles = events = chars = None
-    one = False
-    i = 1
-    while i < len(args):
-        x = args[i]
-        if x in ("--tail", "--role", "--event", "--chars") and i + 1 >= len(args):
-            raise Err(f"{x} needs a value")
-        if x == "--tail":
-            if not args[i + 1].isdigit() or int(args[i + 1]) < 1:
-                raise Err("--tail needs a number of messages, e.g. --tail 6")
-            tail = int(args[i + 1])
-            i += 2
-        elif x == "--role":
-            roles = {r.strip() for r in args[i + 1].split(",") if r.strip()}
-            i += 2
-        elif x == "--event":
-            events = {r.strip() for r in args[i + 1].split(",") if r.strip()}
-            i += 2
-        elif x == "--chars":
-            m = re.fullmatch(r"(\d+)-(\d*)", args[i + 1])
-            if not m or int(m.group(1)) < 1:
-                raise Err("--chars needs a range like 4001- or 4001-8000")
-            chars = (int(m.group(1)), int(m.group(2)) if m.group(2) else None)
-            i += 2
-        elif re.fullmatch(r"\d+(-\d*)?", x) and rng is None:
-            rng = parse_range(x, total)
-            one = x.isdigit()
-            i += 1
-        elif x.isdigit() and one:                           # 31.10: show N 1 15 = show N 1-15
-            rng = (rng[0], int(x))
-            one = False
-            i += 1
-        elif re.fullmatch(r"\d+(-\d*)?", x):
-            raise Err(f"unexpected '{x}': one range per command, written like 18-21 (runs --help)")
-        else:
-            raise Err(f"unexpected '{x}' (runs --help)")
-    if total == 0:
-        return f"logs/run_{n}.jsonl is empty\n"
-    a, b = rng or (1, total)
-    if a < 1 or a > total:
-        raise Err(f"logs/run_{n}.jsonl has {total} messages (lines 1-{total})" + ("; numbering starts at 1" if a == 0 else ""))
-    if b < a:
-        a, b = b, a
-    b = min(b, total)
-    sel = [k for k in range(a, b + 1) if (roles is None or role_of(lines[k - 1]).split()[-1] in roles)
-           and (events is None or event_of(lines[k - 1]) in events)]
-    if tail:
-        sel = sel[-tail:]
-    if not sel:
-        what = " and ".join(x for x in (f"role {','.join(sorted(roles))}" if roles else "",
-                                         f"event {','.join(sorted(events))}" if events else "") if x)
-        return f"no messages with {what} in messages {a}-{b} of logs/run_{n}.jsonl\n"
-    if chars and len(sel) != 1:
-        raise Err("--chars works on one message: runs show N 12 --chars 4001-")
-    role_flag = (f" --role {','.join(sorted(roles))}" if roles else "") + (f" --event {','.join(sorted(events))}" if events else "")
-    blocks = []
-    for k in sel:
-        raw = lines[k - 1]
-        line = view(raw)
-        L = len(line)
-        c1, c2 = chars if chars else (1, None)
-        if c1 > max(L, 1):
-            raise Err(f"message {k} has {L} chars")
-        c2 = min(c2 or L, c1 + PART - 1, L)
-        body = line[c1 - 1:c2]
-        blk = f"--- {k} {role_of(raw)} ({L} chars)\n{body}\n"
-        if c1 > 1 or c2 < L:
-            blk += f"[shown {c1}-{c2} of {L} chars" + (f"; more: runs show {n} {k} --chars {c2 + 1}-]" if c2 < L else "]")
-            blk += "\n"
-        blocks.append((k, blk))
-    out, used, last = [], 0, None
-    for k, blk in blocks:
-        if out and used + len(blk) > OUT - RESERVE:
-            break
-        out.append(blk)
-        used += len(blk)
-        last = k
-    if last != sel[-1]:
-        of = f"{a}-{b}" if rng else f"{sel[0]}-{sel[-1]}" if tail else str(total)
-        nxt = f"runs show {n} {last + 1}-{b if b != total else ''}{role_flag}"
-        out.append(f"[messages {sel[0]}-{last} of {of} shown; next: {nxt}]\n")
-    return "".join(out)
-
-
-# ---------------------------------------------------------------- runs steps
-
-TASK_CHARS = 600                                      # steps: первое сообщение env до первого вызова модели
-FIELD_CHARS = 160                                     # steps: значение поля события до первого вызова
-END_CHARS = 600
-
-
-def _obj(line):
+def number(o, name):
     try:
-        o = json.loads(line)
+        return int(o[name])
     except ValueError:
-        return None
-    return o if isinstance(o, dict) else None
+        raise Err(f"{name} {o[name]}: Expected an event number, e.g. {name} 40 ({name} -3 counts from the end)")
 
 
-def _flat(t):
-    return " ⏎ ".join(x.strip() for x in str(t).split("\n") if x.strip() and not x.strip().startswith("```"))
+def select(evs, total, o):
+    fr = number(o, "--from") if "--from" in o else 1
+    to = number(o, "--to") if "--to" in o else total
+    fr, to = (total + fr + 1 if fr < 0 else fr), (total + to + 1 if to < 0 else to)
+    evs = [e for e in evs if fr <= e[0] <= to]
+    if "--event" in o:
+        ks = [k for k in o["--event"].split(",") if k]
+        for k in ks:
+            if k.lstrip("-") not in KINDS + ("think",):
+                raise Err(f"--event {k}: the kinds of events are {', '.join(KINDS)}; -KIND leaves a kind out")
+        yes, no = [k for k in ks if not k.startswith("-")], [k[1:] for k in ks if k.startswith("-")]
+        evs = [e for e in evs if (not yes or e[1] in yes) and e[1] not in no]
+    return evs
 
 
-def _first(t):
-    """Первая непустая строка (не ```); строка, кончающаяся на ':', — вместе со следующей."""
-    out = []
-    for x in str(t).split("\n"):
-        x = x.strip()
-        if not x or x.startswith("```"):
-            continue
-        out.append(x)
-        if not (x.endswith(":") or len(x) < 3):
-            break
-    return " ".join(out)
+def cut(t, w):
+    return t if len(t) <= w else t[:w] + f"… (+{len(t) - w} chars)"
 
 
-def _cut(t, w):
-    t = " ".join(t.split(" ")) if t else ""
-    return t if len(t) <= w else t[:max(1, w - 1)] + "…"
+def who(run, e, many):
+    return f"{str(run) + ':' if many else ''}{e[0]} {e[1]}{' ' + e[2] if e[2] else ''}"
 
 
-def _kind(o):
-    """Тип события по общим полям: event (+ call, если это строка) или role."""
-    if o is None:
-        return "(not JSON)"
-    if isinstance(o.get("event"), str):
-        c = o.get("call")
-        return o["event"] + (f" {c}" if isinstance(c, str) else "")
-    m = o.get("message") if isinstance(o.get("message"), dict) else o
-    return m.get("role") if isinstance(m.get("role"), str) else "?"
+def fmt(run, e, f, many, labelled=False):
+    """Событие -> строки вывода. oneline: метка и текст одной строкой. medium / full: заголовок события, текст,
+    пустая строка. labelled — метка на каждой строке (строки, по которым ищет grep). json: строка лога дословно."""
+    ls = e[3]
+    if f == "json":
+        return [e[4]] if e[4] is not None else []
+    if labelled:
+        return [f"{who(run, e, many)} | {t}" for t in ls]
+    if f == "oneline":
+        return [f"{who(run, e, many)} | {cut(NL.join(ls), ONE_W)}"]
+    if f == "medium":
+        if len(ls) > 2 * MED_K:
+            ls = ls[:MED_K] + [f"… (+{len(ls) - 2 * MED_K} lines)"] + ls[-MED_K:]
+        ls = [cut(t, MED_W) for t in ls]
+    return [f"==> {who(run, e, many)} <=="] + ls + [""]
 
 
-def _msg(o):
-    m = o.get("message") if isinstance(o.get("message"), dict) else o
-    return m if isinstance(m, dict) else {}
-
-
-def _is_model(o):
-    return o is not None and (o.get("event") == "model" if "event" in o else _msg(o).get("role") == "assistant")
-
-
-def _is_env(o):
-    return o is not None and (o.get("event") == "env" if "event" in o else _msg(o).get("role") in ("user", "tool"))
-
-
-def _text(m):
-    c = m.get("content")
-    return c if isinstance(c, str) else "" if c is None else json.dumps(c, ensure_ascii=False)
-
-
-def _sent(m, one_name):
-    """Что отправила модель: вызовы инструментов (аргументы; одно строковое — само значение), иначе первая строка
-    первого блока кода ```...```, иначе первая строка текста."""
-    out = []
-    for tc in m.get("tool_calls") or []:
-        f = tc.get("function") if isinstance(tc, dict) else None
-        if not isinstance(f, dict):
-            out.append(json.dumps(tc, ensure_ascii=False))
-            continue
-        a = f.get("arguments")
-        try:
-            a = json.loads(a) if isinstance(a, str) else a
-        except ValueError:
-            pass
-        if isinstance(a, dict) and len(a) == 1 and isinstance(list(a.values())[0], str):
-            a = list(a.values())[0]
-        a = a if isinstance(a, str) else json.dumps(a, ensure_ascii=False)
-        out.append(_flat(a) if one_name else f"{f.get('name')}: {_flat(a)}")
-    if out:
-        return " ; ".join(out)
-    t = _text(m)
-    blocks = re.findall(r"```[^\n]*\n(.*?)(?:```|$)", t, re.S)
-    if blocks:
-        first = next((x for x in blocks[0].split("\n") if x.strip()), "")
-        more = f" (+{len(blocks) - 1} more code blocks)" if len(blocks) > 1 else ""
-        return first.strip() + more
-    first = next((x for x in t.split("\n") if x.strip()), "")
-    return f"text: {first.strip()}" if first else "(empty reply)"
-
-
-def _mark(o):
-    """Метка события между вызовами: тип и начало его содержимого (или полей, кроме event/call)."""
-    k = _kind(o)
-    if o is None:
-        return k
-    m = _msg(o) if isinstance(o.get("message"), dict) else None
-    extra = {x: v for x, v in o.items() if x not in ("event", "call", "message", "turn", "step")}
-    bits = [f"{x}={v}" for x, v in extra.items() if isinstance(v, str)]
-    bits += [f"{x}: {_flat(_text(v[0]) if isinstance(v, list) and v and isinstance(v[0], dict) else json.dumps(v, ensure_ascii=False))}"
-             for x, v in extra.items() if not isinstance(v, str)]
-    if m is not None and _text(m):
-        bits.append(_flat(_text(m)))
-    return k + (": " + " ".join(bits) if bits else "")
-
-
-def cmd_steps(logs, args):
-    if not args:
-        raise Err("usage: runs steps N [A-B]   (A-B: model calls, e.g. runs steps 4 20-)")
-    n = _first_run(args, "steps")
-    lines = get_run(logs, n)
-    rng = None
-    for x in args[1:]:
-        if re.fullmatch(r"\d+(-\d*)?", x) and rng is None:
-            rng = x
-        else:
-            raise Err(f"unexpected '{x}': runs steps N [A-B]")
-    objs = [_obj(x) for x in lines]
-    calls = [i for i, o in enumerate(objs) if _is_model(o)]
-    if not calls:
-        return f"logs/run_{n}.jsonl has {len(lines)} lines and no model replies\n"
-    names = {(tc.get("function") or {}).get("name") for i in calls for tc in (_msg(objs[i]).get("tool_calls") or [])
-             if isinstance(tc, dict)}
-    one_name = len(names) == 1
-    last = len(lines) - 1
-    # события между вызовами k и k+1 (без последней строки лога — она печатается в конце)
-    between = []
-    for j, i in enumerate(calls):
-        e = calls[j + 1] if j + 1 < len(calls) else last
-        between.append([x for x in range(i + 1, e) if x != last])
-    def key(o):
-        return (_kind(o), tuple(sorted(o)) if o else ())
-    cnt = {}
-    for b in between:
-        firstenv = next((x for x in b if _is_env(objs[x])), None)
-        for kk in {key(objs[x]) for x in b if x != firstenv}:
-            cnt[kk] = cnt.get(kk, 0) + 1
-    # не помечаются только записи без сообщения (message), идущие после большинства вызовов (bridge send/execute)
-    routine = {kk for kk, c in cnt.items() if c > len(calls) / 2 and "message" not in kk[1]}
-    a, b_ = parse_range(rng, len(calls)) if rng else (1, len(calls))
-    if a < 1 or a > len(calls):
-        raise Err(f"logs/run_{n}.jsonl has {len(calls)} model calls (1-{len(calls)})")
-    b_ = min(max(a, b_), len(calls))
-    res = ""
+def is_direct():
+    """Вывод читает модель: stdout — тот самый канал, который ловит харнесс (он передаёт его в RUNS_STDOUT)."""
+    want = os.environ.get("RUNS_STDOUT")
     try:
-        for l in read_lines(os.path.join(logs, "results.jsonl")):
-            r = _obj(l)
-            if r and r.get("run") == n:
-                res = "; results.jsonl: " + json.dumps(r, ensure_ascii=False)
+        if not want:
+            return os.isatty(1)
+        st = os.fstat(1)
+        return f"{st.st_dev}:{st.st_ino}" == want
     except OSError:
-        pass
-    head = [f"logs/run_{n}.jsonl: {len(lines)} lines, {len(calls)} model calls{res}"]
-    if a == 1:
-        head.append(f"lines 1-{calls[0]}:")
-        groups = []
-        for x in range(calls[0]):
-            o = objs[x]
-            if o is not None and o.get("event") == "bridge" or _is_env(o) and not any(_is_env(objs[y]) for y in range(x)):
-                if groups and groups[-1][0] == "_":
-                    groups[-1][2] = x
-                groups.append([_kind(o), x, x, True])
-            elif groups and groups[-1][0] == _kind(o) and not groups[-1][3]:
-                groups[-1][2] = x
-            else:
-                groups.append([_kind(o), x, x, False])
-        for k, x0, x1, show in groups:
-            o = objs[x0]
-            if not show:
-                head.append(f"  {k}: lines {x0 + 1}-{x1 + 1}" if x1 > x0 else f"  {k}: line {x0 + 1}")
-            elif _is_env(o):
-                head.append(f"  {k} (line {x0 + 1}): {_cut(_flat(_text(_msg(o))), TASK_CHARS)}")
-            else:
-                head.append(f"  {k} (line {x0 + 1})")
-                for f_, v in o.items():
-                    if f_ in ("event", "call"):
-                        continue
-                    if isinstance(v, dict):
-                        for k2, v2 in v.items():
-                            head.append(f"    {f_}.{k2}: {_cut(_flat(v2 if isinstance(v2, str) else json.dumps(v2, ensure_ascii=False)), FIELD_CHARS)}")
-                    else:
-                        head.append(f"    {f_}: {_cut(_flat(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)), FIELD_CHARS)}")
-    rt = sorted({kk[0] for kk in routine})
-    head.append("calls: number @line  what the model sent → first line of the next env message"
-                + ("" if one_name or not names else "") + (f"  (tool {next(iter(names))})" if one_name else "")
-                + ("; [..] other events before the next call" + (f" (not marked: {', '.join(rt)}, which follow most calls)" if rt else "")))
-    end = f"last line ({last + 1}): {_cut(lines[last], END_CHARS)}" if b_ == len(calls) else ""
-    budget = OUT - RESERVE - sum(len(x) + 1 for x in head) - len(end) - 1
-    k = b_ - a + 1
-    per = max(56, min(170, budget // max(1, k) - 1))
-    rows = []
-    for j in range(a - 1, b_):
-        i = calls[j]
-        o = objs[i]
-        num = o.get("call") if isinstance(o.get("call"), int) else j + 1
-        firstenv = next((x for x in between[j] if _is_env(objs[x])), None)
-        if firstenv is None and j == len(calls) - 1 and _is_env(objs[last]):
-            firstenv = last
-        marks = [_mark(objs[x]) for x in between[j] if x != firstenv and key(objs[x]) not in routine]
-        pre = f"{num} @{i + 1} "
-        room = per - len(pre) - 3
-        rep = _first(_text(_msg(objs[firstenv]))) if firstenv is not None else "(no env message)"
-        mk = ""
-        if marks:
-            mroom = room // 2 if firstenv is not None else room * 3 // 5
-            each = max(24, mroom // len(marks) - 3)
-            mk = " [" + " | ".join(_cut(x, each) for x in marks[:4]) + (f" | +{len(marks) - 4}" if len(marks) > 4 else "") + "]"
-        ws = max(25, (room - len(mk)) * 9 // 20)
-        sent = _cut(_sent(_msg(o), one_name), ws)
-        rep = _cut(rep, max(20, room - len(sent) - len(mk)))
-        rows.append(pre + sent + " → " + rep + mk)
-    out, used, shown = [], 0, a - 1
-    for r in rows:
-        if out and used + len(r) + 1 > budget:
-            break
-        out.append(r)
-        used += len(r) + 1
-        shown += 1
-    txt = "\n".join(head) + "\n" + "\n".join(out) + "\n"
-    if shown < b_:
-        txt += f"[calls {a}-{shown} of {len(calls)} shown; next: runs steps {n} {shown + 1}-]\n"
-    elif end:
-        txt += end + "\n"
-    return txt
+        return False
 
 
-# ---------------------------------------------------------------- runs grep
-
-GREP_USAGE = "usage: runs grep [-i] [-c] PATTERN [N ...]"
-
-
-def snippets(line, rx):
-    """-> (сниппеты, совпадений всего). Совпадение внутри окна предыдущего сниппета нового не даёт."""
-    out, n, win_end = [], 0, -1
-    for m in rx.finditer(line):
-        if m.end() == m.start():
-            continue
-        n += 1
-        if m.start() < win_end:
-            continue
-        s, e = max(0, m.start() - CTX), min(len(line), m.end() + CTX)
-        e = min(e, s + SNIP_MAX)
-        win_end = e
-        out.append(("…" if s else "") + line[s:e] + ("…" if e < len(line) else ""))
-    return out, n
-
-
-def cmd_grep(logs, args):
-    icase = count = False
-    skip = 0
-    pat = None
-    nums = []
+def parse(argv):
+    """-> (опции, номера прогонов, аргументы grep или None)."""
+    o, runs, gargs, in_grep = {}, [], [], False
     i = 0
-    flags = []
-    while i < len(args):
-        x = args[i]
-        if pat is None and re.fullmatch(r"-[A-Za-z]+", x):
-            bad = [ch for ch in x[1:] if ch not in "icEn"]   # -E, -n: ничего не меняют (PATTERN и так regex, номера есть всегда)
-            if bad:
-                raise Err(f"grep: invalid option -- '{bad[0]}'\n{GREP_USAGE}")
-            icase |= "i" in x
-            count |= "c" in x
-            flags.append(x)
-        elif x == "--skip" and i + 1 < len(args) and args[i + 1].isdigit():
-            skip = int(args[i + 1])
-            i += 1
-        elif x == "--" and pat is None and i + 1 < len(args):
-            pat = args[i + 1]
-            i += 1
-        elif pat is None:
-            pat = x
+    while i < len(argv):
+        a = argv[i]
+        if a in OWN:
+            if i + 1 >= len(argv):
+                raise Err(f"{a}: Missing value, e.g. " + {"--outcome": "--outcome failed", "--event": "--event env",
+                                                        "--format": "--format full"}.get(a, f"{a} 40"))
+            o[a] = argv[i + 1]
+            i += 2
+            continue
+        if a == "grep" and not in_grep:
+            in_grep = True
+        elif in_grep:
+            gargs.append(a)
+        elif a.isdigit():
+            runs.append(a)
         else:
-            try:
-                nums.append(run_no(x))
-            except Err:
-                rest = [a for a in args[i:] if a != "--skip"]
-                if re.fullmatch(r"(?:(?:\./)?(?:logs/)?run_)?\d+(?:\.jsonl)?", pat):
-                    fixed = flags + [x, pat] + [str(k) for k in nums] + rest[1:]   # номер run стоял перед шаблоном
-                    raise Err(f"'{x}' is not a run number; {GREP_USAGE}  e.g. runs grep "
-                              + " ".join(shlex.quote(a) for a in fixed))
-                if re.fullmatch(r"\d+-\d*", x) and nums:
-                    raise Err(f"'{x}' is not a run number; {GREP_USAGE}  (messages {x}: runs show {nums[-1]} {x})")
-                raise Err(f"'{x}' is not a run number; {GREP_USAGE}")
+            raise Err(f"Unknown argument: {a}")
         i += 1
-    if pat is None or pat == "":
-        raise Err(GREP_USAGE + '   e.g. runs grep -i "error" 12 33')
-    flags = re.I if icase else 0
-    try:
-        rx = re.compile(pat, flags)
-    except re.error:
-        rx = re.compile(re.escape(pat), flags)
-    files = run_files(logs)
-    for k in nums:
-        if k not in files:
-            raise Err(f"there is no logs/run_{k}.jsonl here (runs lists the runs)")
-    todo = list(dict.fromkeys(nums)) or list(files)
-    if count:
-        out = []
-        for k in todo:
-            msgs = tot = 0
-            for line in map(view, read_lines(files[k])):
-                c = sum(1 for m in rx.finditer(line) if m.end() > m.start())
-                msgs += bool(c)
-                tot += c
-            out.append(f"logs/run_{k}.jsonl: {tot} matches in {msgs} messages")
-        return "\n".join(out) + "\n"
-    hits = []
-    for k in todo:
-        for j, raw in enumerate(read_lines(files[k]), 1):
-            line = view(raw)
-            sn, n = snippets(line, rx)
-            if not sn:
-                continue
-            role = role_of(raw)
-            if FORMAT == "text":
-                sn = [x.replace("\n", " ⏎ ") for x in sn]
-            for s_i, s in enumerate(sn[:PER_MSG]):
-                more = ""
-                if s_i == PER_MSG - 1 and len(sn) > PER_MSG:
-                    more = f"  [+{len(sn) - PER_MSG} more places in this message: runs show {k} {j}]"
-                hits.append(f"logs/run_{k}.jsonl:{j} {role}: {s}{more}")
-    if not hits:
-        return f"no matches for {shlex.quote(pat)} in {'runs ' + ' '.join(map(str, todo)) if nums else 'any run'}\n"
-    out, used = [], 0
-    for h in hits[skip:]:
-        if out and used + len(h) + 1 > OUT - RESERVE:
+    if in_grep:             # после шаблона: номера прогонов или logs/run_N.jsonl — как файлы у grep
+        while len(gargs) > 1 and not (len(gargs[-2]) == 2 and gargs[-2][0] == "-" and gargs[-2][1] in GREP_VALUE):
+            m = re.fullmatch(r"(?:\d+|(?:.*/)?run_(\d+)\.jsonl)", gargs[-1])
+            if not m:
+                break
+            runs.insert(0, m.group(1) or gargs[-1])
+            gargs.pop()
+        gargs = [g for g in gargs if g != "-n"]          # номер события на строке уже есть
+        if not gargs:
+            raise Err('grep: Missing pattern, e.g. runs 6 grep -i "error"')
+    return o, runs, (gargs if in_grep else None)
+
+
+def grep_flag(gargs, short, long_):
+    for a in gargs:
+        if a == "--":
             break
-        out.append(h)
-        used += len(h) + 1
-    shown_to = skip + len(out)
-    txt = "\n".join(out) + "\n"
-    if skip >= len(hits):
-        return f"all {len(hits)} matches were shown before --skip {skip}\n"
-    if shown_to < len(hits):
-        cmd = " ".join(["runs grep"] + [f for f, on in (("-i", icase),) if on] + [shlex.quote(pat)]
-                       + [str(k) for k in nums] + ["--skip", str(shown_to)])
-        txt += f"[matches {skip + 1}-{shown_to} of {len(hits)} shown; next: {cmd}]\n"
-    return txt
+        if a in long_:
+            return True
+        if a.startswith("-") and not a.startswith("--"):
+            for ch in a[1:]:
+                if ch == short:
+                    return True
+                if ch in GREP_VALUE:
+                    break
+    return False
+
+
+def run_grep(gargs, text):
+    p = subprocess.run(["grep", *gargs], input=text, capture_output=True, text=True)
+    return p.returncode, p.stdout, p.stderr
+
+
+def do_grep(logs, sel, o, gargs, F, direct):
+    many = len(sel) != 1
+    count = grep_flag(gargs, "c", ("--count",))
+    names = grep_flag(gargs, "l", ("--files-with-matches",)) or grep_flag(gargs, "L", ("--files-without-match",))
+    if F == "json" and direct:
+        sys.stderr.write("[note: grep searches the text of each event without JSON escaping; the events that match "
+                         "are printed as json]\n")
+    out, rc, err = [], 1, ""
+    for r in sel:
+        evs, total, _ = events(logs, r["run"])
+        evs = select(evs, total, o)
+        if F == "json":
+            for e in evs:
+                c, _, er = run_grep(["-q"] + [g for g in gargs if g != "-q"], "\n".join(e[3]) + "\n")
+                if c == 0 and e[4] is not None:
+                    out.append(e[4])
+                    rc = 0
+                elif c > 1:
+                    rc, err = c, er
+                    break
+        else:
+            text = "".join(l + "\n" for e in evs for l in fmt(r["run"], e, "full", many, labelled=True))
+            c, so, er = run_grep(gargs, text)
+            if c > 1:
+                rc, err = c, er
+                break
+            if count or names:
+                so = "".join((f"{r['run']}:{l}" if count and many else l if count else str(r['run'])) + "\n"
+                             for l in so.splitlines())
+            out += so.splitlines()
+            if c == 0:
+                rc = 0
+        if rc > 1:
+            break
+    if rc > 1:
+        sys.stderr.write(err)
+        return rc
+    if direct:
+        size, k = 0, 0
+        while k < len(out) and size + len(out[k]) + 1 <= PAGE:
+            size += len(out[k]) + 1
+            k += 1
+        if k < len(out):
+            out = out[:k] + [f"[{len(out) - k} more lines are not shown; narrow the search with a run number, --event "
+                             f"or --from/--to, or count with grep -c]"]
+        if not out:
+            what = ", ".join(f"{a[2:]} {b}" for a, b in o.items() if a != "--format")
+            sys.stderr.write(f"[no matches; searched {len(sel)} run{'s' if many else ''}" + (f", {what}" if what else "") + "]\n")
+    if out:
+        sys.stdout.write("\n".join(out) + "\n")
+    return rc
+
+
+def do_list(sel, logs, F, direct):
+    if F == "json":
+        sys.stdout.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in sel))
+        return
+    if direct:
+        cnt = {}
+        for r in sel:
+            cnt[outcome(r)] = cnt.get(outcome(r), 0) + 1
+        print(f"[{len(sel)} runs: " + ", ".join(f"{v} {k}" for k, v in sorted(cnt.items(), key=lambda x: -x[1])) + "]")
+    for r in sel:
+        print(f"{r['run']} {outcome(r)}, {len(read_run(logs, r['run']))} events")
+
+
+def do_show(logs, sel, o, F, direct):
+    many = len(sel) != 1
+    rest = " ".join(f"{a} {b}" for a, b in o.items() if a != "--from")
+    used, last = 0, None
+    for ri, r in enumerate(sel):
+        evs, total, first = events(logs, r["run"])
+        evs = select(evs, total, o)
+        if direct:
+            print(f"[run {r['run']}: {outcome(r)}, {total} events; events 1-{first} are the prompt]")
+        for k, e in enumerate(evs):
+            ls = fmt(r["run"], e, F, many)
+            size = sum(len(x) + 1 for x in ls)
+            if direct and used + size > PAGE:
+                if not used:        # одно событие длиннее страницы
+                    k2 = 1
+                    while sum(len(x) + 1 for x in ls[:k2 + 1]) < PAGE:
+                        k2 += 1
+                    print("\n".join(ls[:k2]))
+                    print(f"[event {e[0]} of run {r['run']}: lines 1-{k2} of {len(ls)} are shown; the rest: runs {r['run']} "
+                          f"--from {e[0]} --to {e[0]} --format {F} | sed -n '{k2 + 1},{len(ls)}p'; a shorter view: "
+                          f"--format medium]")
+                else:
+                    hint(F, *last)
+                    left = [str(x["run"]) for x in sel[ri + 1:]]
+                    print(f"[events {evs[0][0]}-{evs[k - 1][0]} of run {r['run']} are shown; next: runs {r['run']} --from "
+                          f"{e[0]}{' ' + rest if rest else ''}" + (f"; runs not shown yet: {' '.join(left)}" if left else "") + "]")
+                return
+            if ls:
+                print("\n".join(ls))
+            used += size
+            last = (r, evs[:k + 1])
+    if direct and last:
+        hint(F, *last)
+
+
+def hint(F, r, shown):
+    short = [e[0] for e in shown if len(e[3]) > 1 or len(e[3][0]) > ONE_W]     # события, показанные не целиком
+    if F == "oneline" and short:
+        n = short[0]
+        print(f"[one line per event; the whole text of an event: runs {r['run']} --from {n} --to {n} --format full]")
 
 
 def main(argv):
     if argv and argv[0] in ("-h", "--help", "help"):
-        sys.stdout.write(HELP.replace("FMT", "raw" if FORMAT != "text" else "as text: its content, then each tool call with its arguments as written, then other fields"))
+        sys.stdout.write("runs — the runs recorded in logs/, event by event (an event = one line of logs/run_N.jsonl)\n" + EXAMPLES)
         return 0
-    try:
-        logs = find_logs()
-        if not argv:
-            out = cmd_list(logs)
-        elif argv[0] == "show":
-            out = cmd_show(logs, argv[1:])
-        elif argv[0] == "grep":
-            out = cmd_grep(logs, argv[1:])
-        elif argv[0] == "steps":
-            out = cmd_steps(logs, argv[1:])
-        else:
-            raise Err(f"unknown command '{argv[0]}' (runs --help)")
-    except Err as e:
-        sys.stderr.write(f"runs: {e}\n")
-        return 2
-    sys.stdout.write(out)
+    o, runs, gargs = parse(argv)
+    logs = find_logs()
+    res = results(logs)
+    known = {str(r["run"]): r for r in res}
+    for r in runs:
+        if r not in known:
+            raise Err(f"there is no run {r}; the runs are {', '.join(known)}")
+    sel = [known[r] for r in runs] if runs else res
+    if "--outcome" in o:
+        w = o["--outcome"]
+        have = sorted({outcome(r) for r in res})
+        if w not in ("ok", "failed") and w not in {r.get("reason") for r in res if not r.get("ok")} and w not in have:
+            raise Err(f"--outcome {w}: the outcomes here are {', '.join(have)}; --outcome failed takes all the failed runs")
+        sel = [r for r in sel if (w == "ok" and r.get("ok")) or (w == "failed" and not r.get("ok"))
+               or (not r.get("ok") and (r.get("reason") == w or outcome(r) == w))]
+    direct = is_direct()
+    F = o.get("--format", "oneline" if direct else "full")
+    if F not in FORMATS:
+        raise Err(f"--format {F}: the formats are {', '.join(FORMATS)}")
+    if gargs is not None:
+        return do_grep(logs, sel, o, gargs, F, direct)
+    if not runs and not any(k in o for k in ("--event", "--from", "--to")):
+        do_list(sel, logs, F, direct)
+        return 0
+    do_show(logs, sel, o, F, direct)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Err as e:
+        sys.stderr.write(f"runs: {e}\nexamples: runs    runs 6 --from 40 --to 45 --format full    runs 6 grep -i \"error\"    "
+                         "runs --help\n")
+        sys.exit(2)
+    except BrokenPipeError:
+        try:
+            sys.stdout.close()
+        except Exception:  # noqa: BLE001
+            pass
+        os._exit(0)
