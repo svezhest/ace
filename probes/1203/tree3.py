@@ -77,6 +77,7 @@ def ok_last(logp):
 def chain(a, view, home, j, ticket):
     """цепочка писателей на тикет j -> diff последнего писателя с Ok или None."""
     prev = None
+    os.makedirs(home, exist_ok=True)     # 03.12: без этого поток падал молча на open(.out) — исключение ждало в future
     for k in range(1, CHAIN + 1):
         tag = f"t{j}_w{k}"
         logp, diff = f"{home}/logs/{tag}.jsonl", f"{home}/out/{tag}.diff"
