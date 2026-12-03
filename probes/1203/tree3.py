@@ -86,7 +86,7 @@ def chain(a, view, home, j, ticket):
             if prev:
                 cmd += ["--prev-diff", prev[0], "--prev-log", prev[1]]
             cmd += ["--bench", SHORT[a.bench], "--view", view, "--input-text", ticket, "--tag", tag, "--home", home,
-                    "--seed", "1", "--stand", a.wstand, "--lint", f"{M}/editor/lint"]
+                    "--seed", "1", "--stand", a.wstand, "--lint", f"{M}/editor/lint", "--full-root", a.out]
             log(f"{tag} start")
             with open(f"{home}/{tag}.out", "w") as out:
                 subprocess.run(cmd, cwd=W, stdout=out, stderr=subprocess.STDOUT)

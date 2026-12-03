@@ -15,7 +15,30 @@ SE._hard_at = lambda: 10 ** 9
 ap = argparse.ArgumentParser(add_help=False)
 ap.add_argument("--prev-diff")
 ap.add_argument("--prev-log")
+ap.add_argument("--full-root", help="T3 (03.12): каталог, где лежит полный вид узла под именем вида (оценщик берёт "
+                                    "оттуда прогоны вместо runs/full_1112); копия с tests/runs.py — в DIR/chk")
 S, rest = ap.parse_known_args()
+
+
+def use_full_root(root, view):
+    """оценщик (editor/review.py) ищет FULL/<имя вида> и WORK/<имя вида> с tests/runs.py; у узлов T3 их в full_1112 нет."""
+    import shutil
+    from nrhsi.editor import review as RV
+    name = os.path.basename(os.path.realpath(view))
+    assert os.path.realpath(os.path.join(root, name)) == os.path.realpath(view), (root, view)
+    chk = os.path.join(root, "chk", name)
+    if not os.path.isdir(chk):
+        tmp = chk + f".tmp{os.getpid()}"
+        os.makedirs(f"{tmp}/tests")
+        for d in ("src", "logs"):
+            shutil.copytree(f"{view}/{d}", f"{tmp}/{d}", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(f"{view}/README.md", tmp)
+        open(f"{tmp}/tests/runs.py", "w").write(WK.runs_py())
+        try:
+            os.rename(tmp, chk)
+        except OSError:          # другой писатель успел первым
+            shutil.rmtree(tmp)
+    RV.FULL, RV.WORK = os.path.realpath(root), os.path.realpath(os.path.join(root, "chk"))
 
 WHAT = {"code": "the change to the code of the harness, with the recorded runs replayed on it",
         "prompt": "the change to what the model gets before its first step (the prompt)"}
@@ -48,6 +71,13 @@ if S.prev_diff:
             subprocess.run(["patch", "-p1", "-s"], input=diff, text=True, cwd=root, check=True)
         return root
     WK.build_work = build_work
+
+_view = rest[rest.index("--view") + 1] if "--view" in rest else None
+if not S.full_root and _view and os.path.exists(os.path.join(os.path.dirname(os.path.realpath(_view)), "tree.json")):
+    # 03.12 11:40: идущий tree3 (pid 52079, код до этого коммита) флага не передаёт — вид узла T3 узнаётся по tree.json рядом
+    S.full_root = os.path.dirname(os.path.realpath(_view))
+if S.full_root:
+    use_full_root(S.full_root, _view)
 
 sys.argv = ["nrhsi.editor"] + rest
 cli.main()
