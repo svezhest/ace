@@ -41,7 +41,7 @@ def runs_of(evidence):
 
 
 def ended(home, tag):
-    """лог сессии ревьювера с записью end -> её report; оборванную — удалить (будет заново)."""
+    """лог сессии ревьювера с записью end -> её принятые report по порядку; оборванную — удалить (будет заново)."""
     for p in glob.glob(f"{home}/logs/*_{tag}.jsonl"):
         ends = [json.loads(x) for x in open(p) if '"type": "end"' in x]
         if ends:
@@ -58,7 +58,7 @@ def reviewer_role(a, script, home, tag, args):
             subprocess.run([sys.executable, f"{M}/probes/1203/{script}", "--home", home, "--tag", tag,
                             "--stand", a.rstand, *args], cwd=R, stdout=out, stderr=subprocess.STDOUT, check=True)
         rep = ended(home, tag)
-    return rep[0] if rep else None
+    return rep[-1] if rep else None      # последний принятый report: модель после report проверяет и исправляет себя (03.12: f3, ticket3)
 
 
 def text_file(path, rep):
