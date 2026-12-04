@@ -7,6 +7,7 @@
 | `~/Projects/nrhsi-reviewer` | `reviewer` | ревьювер: драфтер, фильтр |
 
 Других рабочих копий нет. Ветки прошлых проб — `probe/<дата>-<код пробы>-<имя>`: код и дата — файл в `docs/lab/<дата>/<код>-…`.
+Живые рабочие копии проб (04.12): `~/Projects/nrhsi-probes/1203-RN-runs-edit` — `probe/1203-RN-runs-edit` (от `writer`: `runs` с событиями, `edit` по пробелам; [RN1](lab/1203/RN1-runs-edit.md)); `~/Projects/nrhsi-probes/1204-DF-drafter-filter` — `probe/1204-DF-drafter-filter` (от `reviewer`: та же `runs`; [DF1](lab/1204/DF1-drafter-filtrator.md)).
 Аудит, что из них влито, — [lab/1203/branch-audit-agent.md](lab/1203/branch-audit-agent.md).
 
 ## Старые имена (в записях до 03.12)
