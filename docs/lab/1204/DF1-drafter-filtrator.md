@@ -134,4 +134,9 @@
   `f_p7_6_4` … `f_p7_6_30` и дословные `f_p7_4_5`, `f_p7_4_6` — 29 штук. Находки 1–3 прогона 6 (одна поломка тремя
   формулировками) оставил: три тикета по ним покажут, сходятся ли фильтраторы к одному набору прогонов. Идущие сессии
   не трогал. Вернуть — удалить файлы `skip_` и перезапустить задание.
+- **22:20, первый настоящий выход фильтратора — отказ (f_p7_4_1, 5,4 мин, 10 bash).** Находка «промпт противоречив: в
+  событии 2 другая задача» отклонена: «the differing pair of statements occurs exactly as often in the passing runs»
+  (сверил по прогонам 3 и 8). Исход верный. В обосновании — два ложных утверждения: «events 1-24 … are a single `prompt`
+  event» и «run 4 only fails because its instruction slot was filled with a task belonging to a different run» (выдумано).
+  `runs` в новой форме зовёт без ошибок: `--from/--to --format full`, `grep -c`, `--event model,bridge,env`.
 
