@@ -2,7 +2,7 @@
 
     python3 tests/smoke.py [DIR]      (DIR: another copy of src/ to run instead, e.g. tests/orig_src)
 
-Two scenarios: the stub task does not end the episode, and it ends it at turn 4. The stub knows nothing of
+Two scenarios: the stub task does not end the episode, and it ends it at step 4. The stub knows nothing of
 the real task: it answers every reply with a placeholder, as the bridge's contract allows. For each scenario
 it prints how the run ended and what the harness added to the conversation after which model reply (model
 replies and environment results are left out), or the error with its traceback. Nothing is written.
@@ -11,7 +11,7 @@ import os
 import sys
 import traceback
 
-N_REPLIES = 50          # turns per episode (STEP_LIMIT in src/bridge.py)
+N_REPLIES = 50          # steps per episode (STEP_LIMIT in src/bridge.py)
 MAX_CALLS = 200         # the stub model stops here if the task has not ended the episode
 SHOW = 160
 
@@ -24,12 +24,12 @@ class StubStop(Exception):
 
 class AlfTask:
     """Stub of the task behind src/bridge.py, at the level of the bridge's contract: start() gives a system
-    message and an opening message, every reply handed over is a turn and gets one message back (role "tool"
-    when it has a tool call, role "user" when it has none), and the stub ends the episode at turn `ends_at`
+    message and an opening message, every reply handed over is a step and gets one message back (role "tool"
+    when it has a tool call, role "user" when it has none), and the stub ends the episode at step `ends_at`
     or at the limit. The texts are placeholders; nothing about the real task, its game or its rules."""
 
     def __init__(self, ends_at=None):
-        self.ends_at, self.turns, self.status, self.results = ends_at, 0, "running", []
+        self.ends_at, self.steps, self.status, self.results = ends_at, 0, "running", []
 
     def _out(self, messages):
         return {"messages": messages, "status": self.status, "finish": self.status != "running"}
@@ -39,17 +39,17 @@ class AlfTask:
                           {"role": "user", "content": "(stub: the task's opening message)"}])
 
     def interact(self, reply):
-        self.turns += 1
+        self.steps += 1
         calls = reply.get("tool_calls") or []
         if calls:
-            text = f"(stub: the environment's answer to turn {self.turns})"
+            text = f"(stub: the environment's answer to step {self.steps})"
             self.results.append(text)
             out = [{"role": "tool", "tool_call_id": calls[0].get("id"), "content": text}]
         else:
-            out = [{"role": "user", "content": f"(stub: the task's message to turn {self.turns}, a reply without a tool call)"}]
-        if self.ends_at and self.turns >= self.ends_at:
+            out = [{"role": "user", "content": f"(stub: the task's message to step {self.steps}, a reply without a tool call)"}]
+        if self.ends_at and self.steps >= self.ends_at:
             self.status = "ended"
-        elif self.turns >= N_REPLIES:
+        elif self.steps >= N_REPLIES:
             self.status = "limit"
         return self._out(out)
 
@@ -72,7 +72,7 @@ def alf_reply(i, item):
 def scenarios():
     acts = [f"(stub action {k})" for k in range(1, N_REPLIES + 1)]
     return [("the stub task does not end the episode: 50 replies, each with a tool call", AlfTask, acts, alf_reply),
-            ("the stub task ends the episode at turn 4", lambda: AlfTask(ends_at=4), acts, alf_reply)]
+            ("the stub task ends the episode at step 4", lambda: AlfTask(ends_at=4), acts, alf_reply)]
 
 
 # ---------------------------------------------------------------- run
@@ -166,7 +166,7 @@ def main():
     for n, (desc, Ep, script, mk) in enumerate(scenarios(), 1):
         ep, task, msgs, marks, end, err = play(harness, Ep, script, mk)
         print(f"\n== scenario {n}: {desc}")
-        print(f"  {end}; turns handed to the task: {ep.turns}; episode ended by the task: {bool(ep.finished)}"
+        print(f"  {end}; steps (replies handed to the task): {ep.steps}; episode ended by the task: {bool(ep.finished)}"
               + (f" ({ep.end})" if ep.end else ""))
         if err:
             print("  " + "\n  ".join(err.rstrip().splitlines()))

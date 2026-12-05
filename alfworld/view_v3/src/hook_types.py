@@ -13,7 +13,7 @@ class Step:
 class EpisodeStart:
     task: str
     valid_actions: tuple[str, ...]
-    turn_limit: int
+    step_limit: int
 
 
 @dataclass(frozen=True)
@@ -21,7 +21,7 @@ class BeforeModelCall:
     earlier_steps: tuple[Step, ...]
     current_observation: str
     valid_actions: tuple[str, ...]
-    turns_left: int
+    steps_left: int
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,7 @@ class BeforeAction:
     earlier_steps: tuple[Step, ...]
     current_observation: str
     valid_actions: tuple[str, ...]
-    turns_left: int
+    steps_left: int
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ class AfterStep:
     step: Step
     earlier_steps: tuple[Step, ...]
     valid_actions: tuple[str, ...]
-    turns_left: int
+    steps_left: int
 
 
 @dataclass(frozen=True)

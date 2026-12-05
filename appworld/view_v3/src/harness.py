@@ -67,7 +67,7 @@ def run(episode, llm):
     """Play one episode. `llm(messages)` returns the assistant message. Returns the conversation."""
     memory = {}
     steps = []
-    messages = text_to_messages(episode.fill(prompt("starting_prompt.md").lstrip()) + "\n\n")
+    messages = text_to_messages(episode.start(prompt("starting_prompt.md").lstrip()) + "\n\n")
     start = call_hook(hooks.on_init, EpisodeStart(
         messages=copy.deepcopy(messages), step_limit=bridge.STEP_LIMIT), memory, Tips)
     if start and start.tips:
@@ -93,7 +93,7 @@ def run(episode, llm):
             messages.append(user(block.message))
             continue
 
-        output = episode.execute(code)
+        output = episode.send(code)
         if output is None:
             break
         messages.append(output_message(output))

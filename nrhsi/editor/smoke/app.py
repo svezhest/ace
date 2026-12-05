@@ -23,8 +23,8 @@ class StubStop(Exception):
 # ---------------------------------------------------------------- stub benchmark and model
 
 class AppEpisode:
-    """Stub of src/bridge.py's Episode at the level of its contract (fill, execute, steps, finished, end): fill puts
-    placeholder values into the slots, every execute is a step and returns a placeholder, and the episode ends on
+    """Stub of src/bridge.py's Episode at the level of its contract (start, send, steps, finished, end): start puts
+    placeholder values into the slots, every send is a step and returns a placeholder, and the episode ends on
     complete_task or at the limit, as src/bridge.py says. Nothing about the real benchmark's apps or outputs."""
     SLOTS = {"instruction": "(stub: the task)", "main_user.first_name": "(stub: first name)",
              "main_user.last_name": "(stub: last name)", "main_user.email": "(stub: email)",
@@ -34,11 +34,11 @@ class AppEpisode:
         self.steps, self.finished, self.end = 0, False, None
         self.results = []
 
-    def fill(self, text):
+    def start(self, text):
         import re
         return re.sub(r"\{\{\s*([\w.]+)\s*\}\}", lambda m: self.SLOTS.get(m.group(1), m.group(0)), text)
 
-    def execute(self, code):
+    def send(self, code):
         assert not self.finished, "the episode is over"
         self.steps += 1
         out = f"(stub: what the code of step {self.steps} printed)"

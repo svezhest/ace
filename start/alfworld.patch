@@ -67,7 +67,7 @@
      system = prompt("starting_prompt.md")
 -    start = call_hook(hooks.on_init, EpisodeStart(task=observation, step_limit=bridge.STEP_LIMIT), memory, Tips)
 +    start = call_hook(hooks.on_init, EpisodeStart(
-+        task=observation, valid_actions=valid_actions, turn_limit=bridge.STEP_LIMIT), memory, Tips)
++        task=observation, valid_actions=valid_actions, step_limit=bridge.STEP_LIMIT), memory, Tips)
      if start and start.tips:
          system += "\n\nSome tips that may help for this task:\n" + "\n".join(f"- {t}" for t in start.tips)
 -    messages = [{"role": "system", "content": system}, user(observation)]
@@ -77,12 +77,11 @@
 +    messages = [{"role": "system", "content": system}] + first
  
      while not episode.finished:
--        steps_left = bridge.STEP_LIMIT - episode.steps
-+        turns_left = bridge.STEP_LIMIT - episode.turns
+         steps_left = bridge.STEP_LIMIT - episode.steps
          hint = call_hook(hooks.make_pre_hint, BeforeModelCall(
 -            earlier_steps=tuple(steps), current_observation=observation, steps_left=steps_left), memory, Hint)
 +            earlier_steps=tuple(steps), current_observation=observation, valid_actions=valid_actions,
-+            turns_left=turns_left), memory, Hint)
++            steps_left=steps_left), memory, Hint)
          if hint:
              messages.append(user(hint.message))
  
@@ -95,7 +94,7 @@
          block = call_hook(hooks.on_before_action, BeforeAction(
              proposed_action=action, earlier_steps=tuple(steps), current_observation=observation,
 -            steps_left=steps_left), memory, Block)
-+            valid_actions=valid_actions, turns_left=turns_left), memory, Block)
++            valid_actions=valid_actions, steps_left=steps_left), memory, Block)
          if block:
              messages.append(user(block.message))
              continue
@@ -117,7 +116,7 @@
 -            step=steps[-1], earlier_steps=tuple(steps[:-1]), steps_left=bridge.STEP_LIMIT - episode.steps),
 -            memory, Hint)
 +            step=steps[-1], earlier_steps=tuple(steps[:-1]), valid_actions=valid_actions,
-+            turns_left=bridge.STEP_LIMIT - episode.turns), memory, Hint)
++            steps_left=bridge.STEP_LIMIT - episode.steps), memory, Hint)
          if hint:
              messages.append(user(hint.message))
      return messages

@@ -1,7 +1,7 @@
 """Bridge to the ALFWorld benchmark. Not part of the harness: do not edit.
 
 The benchmark is the AgentBench ALFWorld task as published, run outside src/ (a black box: the game,
-the task's rules, its turn limit and its check of success). The bridge only carries messages between
+the task's rules, its step limit and its check of success). The bridge only carries messages between
 the harness and the task, the way an AgentBench agent talks to it:
   - start(): the task's first messages — its own system prompt and the opening message with the room,
     the goal and the valid actions;
@@ -10,18 +10,18 @@ the harness and the task, the way an AgentBench agent talks to it:
     had no usable tool call (role "user");
   - finished, end: whether the task has ended the episode, and how: {"reason": "finished" | "step limit" |
     "error", "status": the task's own status, "detail": ...}.
-Every reply handed to the task is a turn; the task allows STEP_LIMIT turns. Success is checked by
-the benchmark after the episode; the agent never sees anything about it.
+Every call of send is a step; the task allows STEP_LIMIT steps. Success is checked by the benchmark
+after the episode; the agent never sees anything about it.
 The model reaches the harness through guard(): the same reply REPEATS times in a row ends the episode
 (end: "error", detail "repeated reply").
 """
-STEP_LIMIT = 50  # turns (replies handed to the task) per episode
+STEP_LIMIT = 50  # steps (calls of send) per episode
 
 
 class Episode:
     def __init__(self, bench):
         self._bench = bench
-        self.turns = 0
+        self.steps = 0
         self.finished = False
         self.end = None
 
@@ -36,7 +36,7 @@ class Episode:
 
     def send(self, reply):
         assert not self.finished, "the episode is over"
-        self.turns += 1
+        self.steps += 1
         return self._take(self._bench.interact(reply))
 
 

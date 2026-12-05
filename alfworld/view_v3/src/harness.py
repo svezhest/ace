@@ -67,7 +67,7 @@ def run(episode, llm):
     observation, valid_actions = split_actions(first[0]["content"])
     system = prompt("starting_prompt.md")
     start = call_hook(hooks.on_init, EpisodeStart(
-        task=observation, valid_actions=valid_actions, turn_limit=bridge.STEP_LIMIT), memory, Tips)
+        task=observation, valid_actions=valid_actions, step_limit=bridge.STEP_LIMIT), memory, Tips)
     if start and start.tips:
         system += "\n\nSome tips that may help for this task:\n" + "\n".join(f"- {t}" for t in start.tips)
     if start and start.action_tool_note:
@@ -76,10 +76,10 @@ def run(episode, llm):
     messages = [{"role": "system", "content": system}] + first
 
     while not episode.finished:
-        turns_left = bridge.STEP_LIMIT - episode.turns
+        steps_left = bridge.STEP_LIMIT - episode.steps
         hint = call_hook(hooks.make_pre_hint, BeforeModelCall(
             earlier_steps=tuple(steps), current_observation=observation, valid_actions=valid_actions,
-            turns_left=turns_left), memory, Hint)
+            steps_left=steps_left), memory, Hint)
         if hint:
             messages.append(user(hint.message))
 
@@ -89,7 +89,7 @@ def run(episode, llm):
 
         block = call_hook(hooks.on_before_action, BeforeAction(
             proposed_action=action, earlier_steps=tuple(steps), current_observation=observation,
-            valid_actions=valid_actions, turns_left=turns_left), memory, Block)
+            valid_actions=valid_actions, steps_left=steps_left), memory, Block)
         if block:
             messages.append(user(block.message))
             continue
@@ -106,7 +106,7 @@ def run(episode, llm):
 
         hint = call_hook(hooks.on_post_step, AfterStep(
             step=steps[-1], earlier_steps=tuple(steps[:-1]), valid_actions=valid_actions,
-            turns_left=bridge.STEP_LIMIT - episode.turns), memory, Hint)
+            steps_left=bridge.STEP_LIMIT - episode.steps), memory, Hint)
         if hint:
             messages.append(user(hint.message))
     return messages
