@@ -328,3 +328,25 @@ succeed despite the problem; that means the problem still needs to be fixed.»
 Вписано в оба промпта, раздел «How to work», перед последней строкой (английский текст мой):
 «The list of runs must be complete and exact; this is critical. Use grep to find candidates and read the places yourself to judge by meaning, until you have every affected run. The team will fix the problem strictly by the runs you list: a run where the problem is absent must not be in the ticket, and missing an affected run is also highly undesirable.»
 Модель с этим промптом не запускалась.
+
+## Автор 05.12, день (05.12 16:40) — одно поле событий; граф со всеми наработками
+Дословно, два сообщения подряд:
+
+> тикет и оценщик и писатель должны оперировать в одном поле событий/шагов; для этого унифицированный ран
+
+> граф должен включать все наши наработки за последние дни с полной поддержкой: runs, new edits, git thought the full
+> graph (even though the cycles, because why not! but close the dead branches asap. and dont forget to auto-strip
+> comments and docstrings before each node measurement)
+
+Сделано по первому сообщению (05.12 16:42; ветка `writer`, 68b1d7c и 8bd77db; модели не запускались):
+- влита `probe/1203-RN-runs-edit` — у писателя `runs` по событиям и `edit` по пробелам (решение автора 04.12, до сих
+  пор было не влито); тикет фильтратора уже в событиях;
+- оценщик, часть про логику: место расхождения — номер события («now diverges after event 42»), контекст печатает та
+  же программа `runs` в режиме `medium`, форма ответа — «Run N, event K»; в промпт добавлено описание видов событий
+  (текст взят из промпта фильтратора).
+- **[моё]** формулировки; в контекст попали события `bridge` (их печатает `runs`, прежняя отрисовка их не показывала).
+- **Цена:** вход оценщика на одном и том же примере (8 прогонов) вырос с 43 до 73 тыс. знаков: `runs medium` режет
+  меньше прежней отрисовки. С новым входом оценщик не замерен.
+
+По второму сообщению (граф) — опись того, что есть, и вопросы автору: в переписке 05.12 16:42; кода графа v3 пока нет
+(`probes/1203/tree3.py` — один уровень, прежние драфтер и фильтр, без слияния и git).
