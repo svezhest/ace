@@ -68,7 +68,24 @@ assert _FORM_RUNS_STEP.count("step K") == 2
 _GOAL_V2 = ("Your goal is to say whether the edit is right: whether, in the recorded runs, it changes what the harness "
             "does at the problem the observation describes, in the runs the observation names, and leaves every other "
             "run exactly as in the log.")
-PROMPTS["runs_v2"] = f"{_INTRO}\n\n{_GOAL_V2}\n\nYou get {_GIVEN_BLOCKS.replace(_VERS, '')}\n\n{_FORM_RUNS_STEP}"
+# 05.12 (автор): «тикет и оценщик и писатель должны оперировать в одном поле событий/шагов; для этого унифицированный
+# ран» — место называется номером события, события печатает программа runs (как у писателя и в тикете)
+_STEPS_GIVEN = ("you also get the steps of the log just before that place and just after it (after it, the log shows "
+                "what the model did with the original harness).")
+assert _STEPS_GIVEN in _GIVEN_BLOCKS
+_GIVEN_EVENTS = _GIVEN_BLOCKS.replace(_VERS, "").replace(_STEPS_GIVEN, (
+    "you also get the events of the log just before that place and just after it (after it, the log shows what the "
+    "model did with the original harness). The events are printed by the program runs, which the colleagues also "
+    "use: every line of a run's log is an event, and its number is the number of the line. The kind of an event says "
+    "who produced it: prompt — what the model was given before its first reply; model — a reply of the model; env — "
+    "the environment's answer, as the model received it; harness — a message the harness added; bridge — a record "
+    "of a call between the harness and the environment, which the model does not see."))
+_FORM_RUNS_EVENT = """Answer in this form. First, one line for each run that goes differently, in the order of the replay:
+Run N, event K: what happened at this place in the log, and whether it is part of the problem the observation describes or a place that was fine.
+Then:
+Where: run N, event K: the place in the replay that decides your verdict.
+Verdict: Ok or Failed"""
+PROMPTS["runs_v2"] = f"{_INTRO}\n\n{_GOAL_V2}\n\nYou get {_GIVEN_EVENTS}\n\n{_FORM_RUNS_EVENT}"
 PROMPTS["runs_w"] = f"{_INTRO}\n\n{_GOAL_V1}\n\nYou get {_GIVEN_BLOCKS.replace(_VERS, '')}\n\n{_FORM_RUNS}"
 # EV13 (автор 13.11): правку промпта смотрит отдельный оценщик — задача, промпт до и после; цель вместо запретов,
 # без условия конкретной задачи
@@ -325,6 +342,34 @@ def render_raw(work, run, a, b):
     return "\n".join(out)
 
 
+RUNS_BIN = os.path.join(ROOT, "nrhsi", "bin", "runs")
+
+
+def _runs_bin():
+    """Программа runs (события) как модуль: та же нумерация и тот же вид события, что у писателя и фильтратора."""
+    import importlib.machinery, importlib.util
+    ld = importlib.machinery.SourceFileLoader("runs_events", RUNS_BIN)
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader("runs_events", ld))
+    ld.exec_module(m)
+    return m
+
+
+def _model_events(work, run):
+    """-> (номера событий-ответов модели по порядку, всего событий в прогоне)."""
+    evs, total, _ = _runs_bin().events(os.path.join(work, "logs"), run)
+    return [e[0] for e in evs if e[1] == "model"], total
+
+
+def render_events(work, run, a, b):
+    """События a..b прогона — ровно как их печатает `runs N --from a --to b --format medium`."""
+    if a > b:
+        return ""
+    R = _runs_bin()
+    evs, total, _ = R.events(os.path.join(work, "logs"), run)
+    evs = R.select(evs, total, {"--from": str(a), "--to": str(b)})
+    return "\n".join(l for e in evs for l in R.fmt(run, e, "medium", False)).rstrip("\n")
+
+
 def _chars(work, run):
     """Знаков в сообщениях прогона: всего и до каждого вызова модели (список, индекс k−1 — до вызова k)."""
     R = _runs_mod(work)
@@ -342,7 +387,8 @@ def _chars(work, run):
 
 def run_blocks_v2(bench, src, logs, work, state, sparse=None, before=6, after=3, j=None, named=None):
     """EV12 (автор 13.11): без таблицы прогонов; заголовок прогона — длина и место расхождения в знаках и шагах
-    (исход «previously OK / NOT OK» убран 05.12: автор — «сейчас misleading»); named — прогоны тикета: заголовок
+    (исход «previously OK / NOT OK» убран 05.12: автор — «сейчас misleading»; с 05.12 место — номер события, события
+    печатает программа runs в режиме medium — одно поле с писателем и тикетом); named — прогоны тикета: заголовок
     помечает прогон «named in the observation» / «not named in the observation», сводка называет те и другие;
     «Context:» — шаги до места; «<-- Divergence point»; «Diff:» — что харнесс делал в логе и что делает теперь;
     шаги лога после места с оговоркой, что теперь они могут быть другими."""
@@ -371,7 +417,7 @@ def run_blocks_v2(bench, src, logs, work, state, sparse=None, before=6, after=3,
     first = [r for r in moved if lst(j["div"][r]) < 1]
     same = {re.sub(r"^run \d+ \([a-z]+\): ", "", j["div"][r]["text"]) for r in first}
     if len(first) > 1 and len(same) == 1:
-        out.append(f"### Runs {', '.join(first)}: they diverge before step 1, all in the same way.\n"
+        out.append(f"### Runs {', '.join(first)}: they diverge before the model's first reply, all in the same way.\n"
                    + (f"Named in the observation: runs {', '.join(r for r in first if r in nm) or 'none'}. Not named "
                       f"in the observation: runs {', '.join(r for r in first if r not in nm) or 'none'}.\n"
                       if named is not None else "") + f"Diff: {same.pop()}")
@@ -380,31 +426,36 @@ def run_blocks_v2(bench, src, logs, work, state, sparse=None, before=6, after=3,
         d = j["div"][r]
         k = d["call"]
         tot, bef = _chars(work, r)
+        mods, total = _model_events(work, r)
+        ev = lambda c: mods[c - 1] if c <= len(mods) else total + 1      # событие ответа модели № c (после конца — total + 1)
         # место — после шага last: для «what the model sees differs» call = K (расходится вход вызова K), для конца
         # эпизода, падения и задачи (end / crash / bridge) call = число сделанных вызовов
         last = (k - 1) if d["kind"] == "model" else (k or 0)
         k = last + 1
         if last < 1:
-            out.append(f"### Run {r}{lab(r)}: {tot} chars, {len(bef)} steps; now diverges before step 1.\n"
-                       f"Diff: {d['text']}")
+            out.append(f"### Run {r}{lab(r)}: {tot} chars, {total} events; now diverges before the model's first reply "
+                       f"(event {ev(1)}).\nDiff: {d['text']}")
             continue
         at = bef[k - 1] if k - 1 < len(bef) else tot
-        blk = [f"### Run {r}{lab(r)}: {tot} chars, {len(bef)} steps; now diverges at {at} chars, after "
-               f"step {k - 1}.", "Context:"]
+        e_last = ev(k) - 1                                               # последнее событие до места
+        e_from = ev(max(1, k - before))
+        blk = [f"### Run {r}{lab(r)}: {tot} chars, {total} events; now diverges at {at} chars, after event {e_last}.",
+               "Context:"]
         if sparse:
             import random
             picks = sorted({k - b - random.Random(f"{state}:{r}:{b}").randrange(n) for b, n in sparse})
             picks = [x for x in picks if 1 <= x < k - before]
             if picks:
-                blk.append(f"(steps {', '.join(map(str, picks))} are picked at random from earlier in the run; then "
-                           f"steps {max(1, k - before)}-{k - 1} in a row)")
-                blk.append("\n".join(render_raw(work, r, x, x) for x in picks))
-        blk.append(render_raw(work, r, k - before, k - 1))
+                rng = [(ev(x), ev(x + 1) - 1) for x in picks]
+                blk.append(f"(events {', '.join(f'{a}-{b}' if a != b else str(a) for a, b in rng)} are picked at random "
+                           f"from earlier in the run; then events {e_from}-{e_last} in a row)")
+                blk.append("\n\n".join(render_events(work, r, a, b) for a, b in rng) + "\n")
+        blk.append(render_events(work, r, e_from, e_last))
         blk.append("<-- Divergence point")
         blk.append("Diff: " + d["text"])
-        aft = render_raw(work, r, k, k + after - 1)
+        aft = render_events(work, r, e_last + 1, ev(k + after) - 1)
         if aft:
-            blk.append("Note: the previous run continued with the following steps. They might not be the same now.")
+            blk.append("Note: the previous run continued with the following events. They might not be the same now.")
             blk.append(aft)
         else:
             blk.append("Note: the previous run ended here.")
