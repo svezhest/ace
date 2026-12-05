@@ -317,3 +317,14 @@ succeed despite the problem; that means the problem still needs to be fixed.»
 - **Не сделано и не замерено:** оценщик (Haiku 5.5) с новым входом не запускался — замеры EV26–EV43 сняты на старом
   заголовке; тикет называет события, вход оценщика по-прежнему считает шаги (шов от 04.12 не закодирован); граф
   (`nrhsi/tree.py`) тикеты фильтратора писателю ещё не передаёт.
+
+## Автор 05.12, день (05.12 16:38) — фильтратору: полнота и точность списка прогонов
+Дословно:
+
+> добавь еще фильтратору строчку вроде: полнота и точность критична... используй греп и смотри глазами для анализа сути
+> чтобы собрать исчерпывающий прогон задетых прогонов. учти, команда будет править ошибку строго по твоим прогонам, и
+> внести прогон, где проблемы нет, в тикет, строго недопустимо; пропустить ран также крайне нежелательно
+
+Вписано в оба промпта, раздел «How to work», перед последней строкой (английский текст мой):
+«The list of runs must be complete and exact; this is critical. Use grep to find candidates and read the places yourself to judge by meaning, until you have every affected run. The team will fix the problem strictly by the runs you list: a run where the problem is absent must not be in the ticket, and missing an affected run is also highly undesirable.»
+Модель с этим промптом не запускалась.

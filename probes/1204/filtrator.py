@@ -90,6 +90,7 @@ The note may be inaccurate: inspect the runs rather than believing it blindly. I
 
 # How to work
 - Start from the colleague's run: check what they describe at the event they name. Then look for the same thing in the other runs, failed and passed.
+- The list of runs must be complete and exact; this is critical. Use grep to find candidates and read the places yourself to judge by meaning, until you have every affected run. The team will fix the problem strictly by the runs you list: a run where the problem is absent must not be in the ticket, and missing an affected run is also highly undesirable.
 - When you are done, record one report with all the runs you found, or reject the note; then call finish."""
 
 FIRST = ("What the colleague wrote about run {run} (it failed), at event {event}:\n\n{text}\n\n"
