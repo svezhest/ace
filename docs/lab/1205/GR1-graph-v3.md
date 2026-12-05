@@ -184,5 +184,12 @@ ALF, тикет 01 (фильтратор `f_35_6`, 9B `res9t7`, 23 хода): 7 
 вызовов с `n` во всех сессиях двух графов). Правка `nrhsi/bin/runs: drop_n` — writer, DF, ветка интеграции
 (файлы одинаковы); действует с ближайшего вызова, в том числе в идущих сессиях.
 
+**Отбивка на пропущенный аргумент (05.12 22:18, автор: «даааа»).** `probes/1204/filtrator.py` (report: description, runs,
+runs[i].run / .steps / .explanation; reject: reason) и `probes/1204/drafter_multi2.py` (submit: description, event):
+когда аргумента нет — «Missing required argument: description» вместо «description: expected a non-empty string, got:
+null null»; явный null печатается как «got: null». Действует с ближайшей новой сессии драфтера и фильтратора; сессии до
+этой отметки (включая идущую `f_17_2`) — на прежнем тексте. У bash / note / hypothesis текст прежний
+(«Error: bash needs a 'command' string.») — не трогал.
+
 ## Итог
 — (идёт)

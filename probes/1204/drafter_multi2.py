@@ -106,9 +106,13 @@ def pick_form(n, k, p, reason, ctx, max_gen):
 def submit_errors(args, k):
     errs = []
     d, e = args.get("description"), args.get("event")
-    if not isinstance(d, str) or not d.strip():
+    if "description" not in args:       # автор 05.12: о пропущенном аргументе — прямо, не «got: null»
+        errs.append("Missing required argument: description")
+    elif not isinstance(d, str) or not d.strip():
         errs.append(f"description: expected a non-empty string, got: {json.dumps(d, ensure_ascii=False)[:80]}")
-    if isinstance(e, bool) or not isinstance(e, int) or not 1 <= e <= k:
+    if "event" not in args:
+        errs.append("Missing required argument: event")
+    elif isinstance(e, bool) or not isinstance(e, int) or not 1 <= e <= k:
         errs.append(f"event: expected an integer from 1 to {k}, got: {json.dumps(e, ensure_ascii=False)[:80]}")
     return errs
 
