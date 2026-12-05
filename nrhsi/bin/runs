@@ -186,6 +186,30 @@ def is_direct():
         return False
 
 
+def drop_n(gargs):
+    """опции grep без -n, в том числе слитной (-nE, -in): иначе grep ставит перед номером события ещё и номер строки
+    текста («620:42 harness user | …», 05.12)."""
+    out, value = [], False
+    for k, g in enumerate(gargs):
+        if value or g == "--" or not (g.startswith("-") and len(g) > 1) or g.startswith("--"):
+            out.append(g)
+            if g == "--" and not value:
+                return out + gargs[k + 1:]
+            value = False
+            continue
+        keep = ""
+        for j, ch in enumerate(g[1:], 1):
+            if ch in GREP_VALUE:                         # дальше в этой связке или в следующем аргументе — значение
+                keep += g[j:]
+                value = j == len(g) - 1
+                break
+            if ch != "n":
+                keep += ch
+        if keep:
+            out.append("-" + keep)
+    return out
+
+
 def parse(argv):
     """-> (опции, номера прогонов, аргументы grep или None)."""
     o, runs, gargs, in_grep = {}, [], [], False
@@ -215,7 +239,7 @@ def parse(argv):
                 break
             runs.insert(0, m.group(1) or gargs[-1])
             gargs.pop()
-        gargs = [g for g in gargs if g != "-n"]          # номер события на строке уже есть
+        gargs = drop_n(gargs)                            # номер события на строке уже есть
         if not gargs:
             raise Err('grep: Missing pattern, e.g. runs 6 grep -i "error"')
     return o, runs, (gargs if in_grep else None)
