@@ -97,11 +97,12 @@ def play(job):
     append_only = all([json.dumps(m, sort_keys=True) for m in r] == as_json[:len(r)] for r in llm.requests)
     prompt_tokens = [c["prompt_tokens"] or 0 for c in llm.calls]
     ok = reason == "success"
+    n_first = len(llm.requests[0]) if llm.requests else len(messages)
     return {"run": job["run"], "ok": ok, "reason": reason, "hint": hint,
-            "events": events(messages, rec, ep.end, job["src"]),
+            "events": events(messages, rec, ep.end, job["src"], n_first, llm.tools),
             "meta": {"run": job["run"], "game": job["game"], "ok": ok, "reason": reason,
                      "detail": detail, "end": ep.end, "honest": is_honest, "sec": round(time.time() - t0, 1),
-                     "model_calls": len(llm.calls), "turns": ep.turns, "env_steps": rec.env_steps(),
+                     "model_calls": len(llm.calls), "steps": ep.steps, "env_steps": rec.env_steps(),
                      "max_prompt_tokens": max(prompt_tokens, default=0),
                      "completion_tokens": sum(c["completion_tokens"] or 0 for c in llm.calls),
                      "append_only": append_only, "calls": llm.calls}}

@@ -76,8 +76,9 @@ assert _STEPS_GIVEN in _GIVEN_BLOCKS
 _GIVEN_EVENTS = _GIVEN_BLOCKS.replace(_VERS, "").replace(_STEPS_GIVEN, (
     "you also get the events of the log just before that place and just after it (after it, the log shows what the "
     "model did with the original harness). The events are printed by the program runs, which the colleagues also "
-    "use: every line of a run's log is an event, and its number is the number of the line. The kind of an event says "
-    "who produced it: prompt — what the model was given before its first reply; model — a reply of the model; env — "
+    "use: every line of a run's log is an event, numbered in the order of time. The kind of an event says who produced "
+    "it: prompt — event 1: everything the model was given before its first reply, printed in parts under the number "
+    "1; model — a reply of the model; env — "
     "the environment's answer, as the model received it; harness — a message the harness added; bridge — a record "
     "of a call between the harness and the environment, which the model does not see."))
 _FORM_RUNS_EVENT = """Answer in this form. First, one line for each run that goes differently, in the order of the replay:
@@ -408,12 +409,11 @@ def _chars(work, run):
     objs = [R._obj(x) for x in open(os.path.join(work, "logs", f"run_{run}.jsonl"))]
     tot, before = 0, []
     for o in objs:
-        if not o or not isinstance(o.get("message"), dict):
-            continue
-        if R._is_model(o):
+        ms = o.get("messages") if o and isinstance(o.get("messages"), list) else [o["message"]] if o and isinstance(o.get("message"), dict) else []
+        if ms and R._is_model(o):
             before.append(tot)
-        m = o["message"]
-        tot += len(R._text(m)) + sum(len(json.dumps(tc, ensure_ascii=False)) for tc in m.get("tool_calls") or [])
+        for m in ms:                                 # событие 1 (промпт) — все его сообщения
+            tot += len(R._text(m)) + sum(len(json.dumps(tc, ensure_ascii=False)) for tc in m.get("tool_calls") or [])
     return tot, before
 
 

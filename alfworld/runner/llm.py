@@ -102,6 +102,7 @@ class Client:
         self.deadline = time.time() + wall_limit_s
         self.conversation = None  # live reference to the harness's message list
         self.requests = []        # copies of what was sent, for the append-only check
+        self.tools = None         # the tools of the first request, for the event log
         self.calls = []           # per call: seconds, prompt/completion tokens, finish reason
         self.outputs = []         # the replies returned, for the check that the task got only these
 
@@ -112,6 +113,8 @@ class Client:
         body = {"model": self.model, "messages": messages, "max_tokens": self.max_tokens, "temperature": self.temperature}
         if tools:
             body["tools"] = tools
+        if not self.requests:
+            self.tools = copy.deepcopy(tools)
         self.requests.append(copy.deepcopy(messages))
         last_err = ""
         for attempt in range(3):

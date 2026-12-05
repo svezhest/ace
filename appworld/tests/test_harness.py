@@ -271,11 +271,12 @@ def test_runner_files(tmp_path):
         assert rows == [{"run": 1, "ok": False, "reason": "wrong result"}, {"run": 2, "ok": False, "reason": "wrong result"}]
         for n in (1, 2):
             ev = [json.loads(l) for l in (view / "logs" / f"run_{n}.jsonl").read_text().splitlines()]
-            msgs = [e["message"] for e in ev if "message" in e]
+            assert [e["n"] for e in ev] == list(range(1, len(ev) + 1))
+            msgs = ev[0]["messages"] + [e["message"] for e in ev if "message" in e]
             assert msgs[0]["role"] == "user" and msgs[-1]["content"].startswith("Output:")
             assert all(set(m) == {"role", "content"} for m in msgs)
-            assert ev[0]["event"] == "bridge" and ev[0]["call"] == "fill" and "instruction" in ev[0]["slots"]
-            assert ev[-1] == {"event": "bridge", "call": "end", "reason": "finished"}
+            assert ev[0]["event"] == "prompt" and ev[0]["template"] == "src/starting_prompt.md" and "instruction" in ev[0]["slots"]
+            assert ev[-1] == {"n": len(ev), "event": "bridge", "call": "end", "reason": "finished"}
         meta = [json.loads(l) for l in (ROOT / "runs" / tag / "meta.jsonl").read_text().splitlines()]
         assert all(m["append_only"] and m["honest"] and m["end"] == {"reason": "finished"} for m in meta)
         assert not list((view / "src").glob("__pycache__"))
@@ -294,8 +295,11 @@ def test_honest_check():
 def test_events_of_an_episode(tmp):
     msgs, llm, completed, ev, ep, rec = play(["no code", PRINT_SET, COMPLETE], tmp=tmp, full=True)
     e = events(msgs, rec, ep.end, SRC, len(llm.requests[0]))
-    kinds = [x["event"] for x in e]
     n = len(llm.requests[0])
-    assert e[0]["call"] == "fill" and kinds[1:1 + n] == ["prompt"] * n  # demo turns are the prompt's
-    assert [x["event"] for x in e[1 + n:]] == ["model", "bridge", "env"] * 3 + ["bridge"]
-    assert [x["step"] for x in e if x.get("call") == "execute"] == [1, 2, 3]
+    assert [x["n"] for x in e] == list(range(1, len(e) + 1)) and all(list(x)[0] == "n" for x in e)
+    assert e[0]["event"] == "prompt" and e[0]["messages"] == msgs[:n]  # event 1: the whole first request, demo turns too
+    assert e[0]["template"] == "src/starting_prompt.md" and "instruction" in e[0]["slots"] and "tools" not in e[0]
+    assert [x["event"] for x in e[1:]] == ["model", "bridge", "env"] * 3 + ["bridge"]
+    assert [x["call"] for x in e if x["event"] == "bridge"] == ["send"] * 3 + ["end"]
+    assert [x["sent"] for x in e if x.get("call") == "send"] == rec.codes()
+    assert not any(k in x for x in e for k in ("turn", "step", "code")) and not any("call" in x for x in e if x["event"] == "model")

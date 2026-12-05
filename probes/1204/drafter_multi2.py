@@ -30,11 +30,13 @@ MEDIUM_MAX = 40000       # оценка токенов (знаков / 3): пр�
                          # «много» про прогон в 239 тыс. знаков (≈ 80 тыс.); обычные — до 60 тыс. знаков (≈ 20 тыс.). Число моё
 
 FORM = {
-    "medium": "Each event starts with a line `==> NUMBER KIND ROLE <==`, then its text. A long event is shortened: a "
-              "line that is too long ends with `… (+N chars)`, and when the event has many lines, the middle ones are "
-              "replaced by `… (+N lines)`.",
+    "medium": "Each event starts with a line `==> NUMBER KIND ROLE <==`, then its text. A long text is shortened: a "
+              "line that is too long ends with `… (+N chars)`, and when there are many lines, the middle ones are "
+              "replaced by `… (+N lines)`. The prompt is one event, number 1, printed in parts: each of its messages "
+              "starts with a line `==> 1 prompt, message K of N: ROLE <==`.",
     "oneline": "Each event is one line: `NUMBER KIND ROLE | text`. `⏎` stands for a line break inside the event. This "
-               "run is long, so only the beginning of each event is printed: `… (+N chars)` says how much was left out.",
+               "run is long, so only the beginning of each event is printed: `… (+N chars)` says how much was left out. "
+               "The prompt is one event, number 1, printed in parts: each of its messages is a line `1 prompt ROLE | text`.",
 }
 
 SYSTEM = """You are reading the log of one run of an AI agent: a language model that works on a task inside a harness — the program that builds its prompt, passes what the model does to the environment and brings the answers back. This run failed: the task was not done.
@@ -44,7 +46,7 @@ Your job: find what went wrong in this run. A failed run usually has several thi
 # The log
 The run is a list of events, numbered from 1. FORM
 The kind says who produced the event:
-- prompt — what the model was given before its first reply: the instructions, the examples, the task;
+- prompt — event 1: everything the model was given before its first reply — the instructions, the examples, the task. Before its messages come the fields of the event and the tools given to the model, if there are any;
 - model — a reply of the model;
 - env — the environment's answer, as the model received it;
 - harness — a message that the harness itself added to the conversation;
@@ -80,17 +82,18 @@ def runs_text(n, form):
 
 
 def run_facts(n):
-    """-> (событий, последнее событие промпта, причина провала)."""
-    kinds = [l.split(" ", 2)[1] for l in runs_text(n, "oneline").split("\n")]
+    """-> (событий, есть ли событие-промпт (1 / 0), причина провала). Номер события — поле n записи (05.12)."""
     row = next(r for r in map(json.loads, open(f"{VIEW}/logs/results.jsonl")) if r["run"] == n)
     assert not row["ok"], f"run {n} passed"
-    k = sum(1 for _ in open(f"{VIEW}/logs/run_{n}.jsonl"))
-    assert k == len(kinds), (k, len(kinds))
-    return k, sum(1 for x in kinds if x == "prompt"), row.get("reason")
+    recs = [json.loads(l) for l in open(f"{VIEW}/logs/run_{n}.jsonl")]
+    assert [r.get("n") for r in recs] == list(range(1, len(recs) + 1)), f"run {n}: the log has no event numbers"
+    shown = {int(l.split(" ", 1)[0]) for l in runs_text(n, "oneline").split("\n")}
+    assert shown == set(range(1, len(recs) + 1)), (len(recs), sorted(shown)[-3:])
+    return len(recs), int(recs[0].get("event") == "prompt" and "messages" in recs[0]), row.get("reason")
 
 
 def first_user(n, form, k, p, reason):
-    head = f"[the run failed: {reason}; {k} events; events 1-{p} are the prompt]"
+    head = f"[the run failed: {reason}; {k} events" + ("; event 1 is the prompt]" if p else "]")
     return f"The log of the run:\n\n{head}\n{runs_text(n, form)}"
 
 

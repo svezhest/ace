@@ -92,7 +92,7 @@ def test_message_shapes_and_sources():
     assert msgs[2]["role"] == "assistant" and "tool_calls" not in msgs[2]
     assert msgs[3]["content"] == (SRC / "no_tool_call.md").read_text()
     assert msgs[5]["content"] == (SRC / "invalid_tool_call.md").read_text()
-    assert ep.turns == len(script)  # replies without a usable tool call are turns too
+    assert ep.steps == len(script)  # replies without a usable tool call are steps too
     ids = set()
     for m in msgs[2:]:
         if m["role"] == "assistant":
@@ -120,25 +120,25 @@ def test_guard_ends_a_loop_without_turns():
 
     ep, rec, llm, msgs = play(["look"], hooks=hooks_with(on_before_action=block), guard=True)
     assert ep.end == {"reason": "error", "detail": "repeated reply"} and ep.finished
-    assert ep.turns == 0 and len(llm.calls) == 3  # three same replies, none handed to the task
+    assert ep.steps == 0 and len(llm.calls) == 3  # three same replies, none handed to the task
 
 
 def test_guard_in_the_runner():
     import run
     r = run.play({"run": 1, "game": GAME, "src": str(SRC), "fake": [{"text": "x"}], "gen": None,
                   "hint_level": 0, "wall_limit": 600})
-    assert r["reason"] == "repeated reply" and r["meta"]["turns"] == 3 and r["meta"]["model_calls"] == 3
-    assert r["events"][-1] == {"event": "bridge", "call": "end", "reason": "error", "detail": "repeated reply"}
+    assert r["reason"] == "repeated reply" and r["meta"]["steps"] == 3 and r["meta"]["model_calls"] == 3
+    assert r["events"][-1] == {"n": len(r["events"]), "event": "bridge", "call": "end", "reason": "error", "detail": "repeated reply"}
 
 
-def test_turn_limit_of_the_task():
+def test_step_limit_of_the_task():
     ep, rec, llm, msgs = play([{"text": "x"}, "look", "inventory"] * 30)
-    assert ep.turns == bridge.STEP_LIMIT and ep.end["reason"] == "step limit"
+    assert ep.steps == bridge.STEP_LIMIT and ep.end["reason"] == "step limit"
 
 
 def test_game_step_limit():
     ep, rec, llm, msgs = play(["look", "inventory"] * 30)
-    assert ep.turns == bridge.STEP_LIMIT and rec.env_steps() == bridge.STEP_LIMIT and ep.finished
+    assert ep.steps == bridge.STEP_LIMIT and rec.env_steps() == bridge.STEP_LIMIT and ep.finished
     assert ep.end == {"reason": "step limit", "status": "completed", "detail": "the game's limit of 50 actions"}
 
 
@@ -182,16 +182,16 @@ def test_hook_effects_reach_conversation():
     assert msgs[0]["content"].endswith("\n\nSome tips that may help for this task:\n- tip one")
     assert msgs[2] == {"role": "user", "content": "pre hint"}
     assert msgs[4] == {"role": "user", "content": "blocked"}
-    assert "Your task is to" in seen["start"].task and seen["start"].turn_limit == bridge.STEP_LIMIT
+    assert "Your task is to" in seen["start"].task and seen["start"].step_limit == bridge.STEP_LIMIT
     assert seen["start"].valid_actions and "look" in seen["start"].valid_actions
-    assert ep.turns == len(llm.calls) - 1  # the blocked reply was not handed to the task
+    assert ep.steps == len(llm.calls) - 1  # the blocked reply was not handed to the task
     # the step just taken is `step`, exactly as sent and answered; it is not among earlier_steps
     first, second = seen["after"][0], seen["after"][1]
     assert first.step.action == "look" and first.earlier_steps == ()
     assert second.earlier_steps == (first.step,) and second.step.action == "look"
     assert first.step.observation == next(m for m in msgs if m["role"] == "tool")["content"].partition(harness.ACTIONS)[0]
     assert seen["before"][2].earlier_steps == (first.step,) and seen["before"][2].current_observation == first.step.observation
-    assert first.turns_left == bridge.STEP_LIMIT - 1 and seen["before"][1].turns_left == bridge.STEP_LIMIT
+    assert first.steps_left == bridge.STEP_LIMIT - 1 and seen["before"][1].steps_left == bridge.STEP_LIMIT
     i = msgs.index({"role": "user", "content": "post hint"})
     assert msgs[i - 1]["role"] == "tool" and sum(m["role"] == "tool" for m in msgs[:i]) == 2
 
@@ -221,14 +221,17 @@ def test_honest_check():
 def test_events_cover_the_conversation():
     script = [{"text": "x"}] + expert_plan()
     ep, rec, llm, msgs = play(script)
-    ev = events(msgs, rec, ep.end, SRC)
-    assert ev[0] == {"event": "bridge", "call": "start"}  # the task's system prompt == src/starting_prompt.md
-    assert ev[1]["event"] == "prompt" and ev[2]["event"] == "env"
+    ev = events(msgs, rec, ep.end, SRC, len(llm.requests[0]), llm.tools)
+    assert [e["n"] for e in ev] == list(range(1, len(ev) + 1)) and all(list(e)[0] == "n" for e in ev)
+    # event 1 is the prompt: the first request as it was; the task's system prompt == src/starting_prompt.md, so nothing is hidden
+    assert ev[0] == {"n": 1, "event": "prompt", "messages": msgs[:2], "tools": harness.TOOLS, "env": [2]}
+    assert [m["role"] for m in ev[0]["messages"]] == ["system", "user"] and ev[1]["event"] == "model"
+    assert not any(k in e for e in ev for k in ("turn", "step")) and not any("call" in e for e in ev if e["event"] == "model")
     sends = [e for e in ev if e.get("call") == "send"]
-    assert [e["turn"] for e in sends] == list(range(1, len(script) + 1))
+    assert len(sends) == len(script) and all(ev[e["n"] - 2]["event"] == "model" for e in sends)  # each right after its reply
     assert sends[0]["not_shown"][0]["role"] == "user"  # the task's own message, replaced by src/no_tool_call.md
     assert any(e["event"] == "harness" and e.get("from") == "src/no_tool_call.md" for e in ev)
-    assert ev[-1] == {"event": "bridge", "call": "end", "reason": "finished", "status": "agent validation failed"}
+    assert ev[-1] == {"n": len(ev), "event": "bridge", "call": "end", "reason": "finished", "status": "agent validation failed"}
 
 
 def test_runner_files(tmp_path):
@@ -249,7 +252,8 @@ def test_runner_files(tmp_path):
         assert rows[1]["ok"] is False
         for n in (1, 2):
             ev = [json.loads(l) for l in (view / "logs" / f"run_{n}.jsonl").read_text().splitlines()]
-            msgs = [e["message"] for e in ev if "message" in e]
+            assert ev[0]["event"] == "prompt" and ev[0]["tools"] and [e["n"] for e in ev] == list(range(1, len(ev) + 1))
+            msgs = ev[0]["messages"] + [e["message"] for e in ev if "message" in e]
             assert msgs[0]["role"] == "system" and msgs[1]["role"] == "user"
             assert all(set(m) <= {"role", "content", "tool_calls", "tool_call_id"} for m in msgs)
             assert ev[-1]["event"] == "bridge" and ev[-1]["call"] == "end"

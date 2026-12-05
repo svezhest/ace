@@ -24,8 +24,11 @@ class Fake:
     def __init__(self, script, max_calls=1000):
         self.script, self.max_calls = script, max_calls
         self.calls, self.requests, self.outputs, self.conversation = [], [], [], None
+        self.tools = None
 
     def __call__(self, messages, tools):
+        if not self.requests:
+            self.tools = copy.deepcopy(tools)
         out = self._reply(messages)
         self.outputs.append(copy.deepcopy(out))
         return out

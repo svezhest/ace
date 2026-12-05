@@ -1,7 +1,10 @@
 #!/Users/user/.local/share/uv/python/cpython-3.11.11-macos-aarch64-none/bin/python3.11
 """runs — прогоны из logs/ по событиям (03.12, набросок автора: docs/lab/1203/RN-runs-edit.md в nrhsi).
-Событие = строка logs/run_N.jsonl, его номер = номер строки. Вид события: prompt (всё до первого ответа модели),
-model, env, harness, bridge; think — размышление модели, если оно записано в логе. О бенчмарке ничего не знает.
+Событие = запись logs/run_N.jsonl (по одной на строку), его номер — поле "n" записи. Вид события — поле "event":
+prompt (событие 1: всё, что модель получила до первого ответа, — "messages" и, если есть, "tools" первого запроса),
+model, env, harness, bridge; think — размышление модели, если оно записано в логе. О бенчмарке ничего не знает:
+сколько в промпте сообщений, чьи они и какие ещё поля есть у события — берётся из записи (05.12, автор: «turn и степ
+убрать точно, нам нужен такой номер события, который упорядочен во времени»; промпт — одно событие).
 
 Отборы: прогоны (номера, --outcome), события (--from/--to), вид (--event, -ВИД — кроме), текст (grep ...).
 Режимы (--format): oneline — событие одной строкой; medium / full — заголовок события и текст под ним (medium
@@ -88,7 +91,7 @@ def body(rec):
         return out or [""]
     head, rest = [], []
     for k, v in rec.items():
-        if k == "event":
+        if k in ("event", "n"):
             continue
         if k == "call" and isinstance(v, str):
             head.insert(0, v)
@@ -103,9 +106,27 @@ def body(rec):
     return ([", ".join(head)] if head else []) + rest or [""]
 
 
+def prompt_parts(n, r, raw):
+    """Событие-промпт -> его части с одним номером: свои поля записи (что дал мост), инструменты (по строке на
+    инструмент), затем каждое сообщение. Часть = (n, "prompt", роль, строки, raw, (что, K, N))."""
+    ms = [m for m in r.get("messages") or [] if isinstance(m, dict)]
+    own = {k: v for k, v in r.items() if k not in ("event", "n", "messages", "tools")}
+    out = []
+    if own:
+        out.append((n, "prompt", None, body(own), raw, ("fields", 0, 0)))
+    tools = r.get("tools")
+    if tools:
+        ls = [json.dumps(t, ensure_ascii=False) for t in tools] if isinstance(tools, list) else [json.dumps(tools, ensure_ascii=False)]
+        out.append((n, "prompt", "tools", ls, raw, ("tools", 0, 0)))
+    for k, m in enumerate(ms, 1):
+        out.append((n, "prompt", m.get("role"), body({"message": m}), raw, ("message", k, len(ms))))
+    return out or [(n, "prompt", None, [""], raw, ("fields", 0, 0))]
+
+
 def events(logs, run):
-    """-> [(n, kind, role, lines, raw)]. До первого ответа модели вид — prompt, чьё бы событие ни было.
-    Размышление модели (message.reasoning / reasoning_content), если оно есть, — отдельным видом think с тем же n."""
+    """-> ([(n, kind, role, lines, raw, part)], всего событий, есть ли событие-промпт). n и вид — из записи; промпт
+    разложен на части с одним номером (prompt_parts), у остальных событий part = None. Размышление модели
+    (message.reasoning / reasoning_content), если оно есть, — отдельным видом think с тем же n."""
     raws = read_run(logs, run)
     recs = []
     for i, l in enumerate(raws):
@@ -114,17 +135,21 @@ def events(logs, run):
         except ValueError:
             r = {"event": "?", "text": l}
         recs.append(r if isinstance(r, dict) else {"event": "?", "text": l})
-    first = next((i for i, r in enumerate(recs) if r.get("event") == "model"), len(recs))
-    out = []
+    out, has_prompt = [], False
     for i, (r, raw) in enumerate(zip(recs, raws)):
+        n = r["n"] if isinstance(r.get("n"), int) else i + 1
+        kind = str(r.get("event"))
+        if kind == "prompt" and isinstance(r.get("messages"), list):
+            has_prompt = True
+            out += prompt_parts(n, r, raw)
+            continue
         m = r.get("message") if isinstance(r.get("message"), dict) else {}
-        kind = "prompt" if i < first else str(r.get("event"))
         if kind == "model":
             th = m.get("reasoning") or m.get("reasoning_content")
             if isinstance(th, str) and th.strip():
-                out.append((i + 1, "think", None, th.rstrip("\n").split("\n"), None))
-        out.append((i + 1, kind, m.get("role"), body(r), raw))
-    return out, len(recs), first
+                out.append((n, "think", None, th.rstrip("\n").split("\n"), None, None))
+        out.append((n, kind, m.get("role"), body(r), raw, None))
+    return out, len(recs), has_prompt
 
 
 def number(o, name):
@@ -154,12 +179,23 @@ def cut(t, w):
 
 
 def who(run, e, many):
+    """Метка строки (oneline, grep): «40 model assistant»; части промпта — «1 prompt user», «1 prompt tools», «1 prompt»."""
     return f"{str(run) + ':' if many else ''}{e[0]} {e[1]}{' ' + e[2] if e[2] else ''}"
 
 
+def head(run, e, many):
+    """Заголовок события (medium, full); у части промпта — какая она: «1 prompt, message 3 of 23: assistant»."""
+    if not e[5] or e[5][0] == "fields":
+        return who(run, e, many)
+    base = f"{str(run) + ':' if many else ''}{e[0]} {e[1]}"
+    if e[5][0] == "tools":
+        return f"{base}, tools"
+    return f"{base}, message {e[5][1]} of {e[5][2]}" + (f": {e[2]}" if e[2] else "")
+
+
 def fmt(run, e, f, many, labelled=False):
-    """Событие -> строки вывода. oneline: метка и текст одной строкой. medium / full: заголовок события, текст,
-    пустая строка. labelled — метка на каждой строке (строки, по которым ищет grep). json: строка лога дословно."""
+    """Событие (или часть промпта) -> строки вывода. oneline: метка и текст одной строкой. medium / full: заголовок,
+    текст, пустая строка. labelled — метка на каждой строке (строки, по которым ищет grep). json: строка лога дословно."""
     ls = e[3]
     if f == "json":
         return [e[4]] if e[4] is not None else []
@@ -171,7 +207,24 @@ def fmt(run, e, f, many, labelled=False):
         if len(ls) > 2 * MED_K:
             ls = ls[:MED_K] + [f"… (+{len(ls) - 2 * MED_K} lines)"] + ls[-MED_K:]
         ls = [cut(t, MED_W) for t in ls]
-    return [f"==> {who(run, e, many)} <=="] + ls + [""]
+    return [f"==> {head(run, e, many)} <=="] + ls + [""]
+
+
+def blocks(evs):
+    """Части одного промпта — одним блоком: страница не рвёт событие, строка лога (json) печатается один раз."""
+    out = []
+    for e in evs:
+        if out and e[5] and out[-1][-1][5] and out[-1][-1][0] == e[0]:
+            out[-1].append(e)
+        else:
+            out.append([e])
+    return out
+
+
+def fmt_block(run, b, f, many):
+    if f == "json":
+        return fmt(run, b[0], f, many)
+    return [l for e in b for l in fmt(run, e, f, many)]
 
 
 def is_direct():
@@ -277,10 +330,10 @@ def do_grep(logs, sel, o, gargs, F, direct):
         evs, total, _ = events(logs, r["run"])
         evs = select(evs, total, o)
         if F == "json":
-            for e in evs:
-                c, _, er = run_grep(["-q"] + [g for g in gargs if g != "-q"], "\n".join(e[3]) + "\n")
-                if c == 0 and e[4] is not None:
-                    out.append(e[4])
+            for b in blocks(evs):
+                c, _, er = run_grep(["-q"] + [g for g in gargs if g != "-q"], "\n".join(l for e in b for l in e[3]) + "\n")
+                if c == 0 and b[0][4] is not None:
+                    out.append(b[0][4])
                     rc = 0
                 elif c > 1:
                     rc, err = c, er
@@ -336,12 +389,13 @@ def do_show(logs, sel, o, F, direct):
     rest = " ".join(f"{a} {b}" for a, b in o.items() if a != "--from")
     used, last = 0, None
     for ri, r in enumerate(sel):
-        evs, total, first = events(logs, r["run"])
-        evs = select(evs, total, o)
+        evs, total, has_prompt = events(logs, r["run"])
+        bs = blocks(select(evs, total, o))
         if direct:
-            print(f"[run {r['run']}: {outcome(r)}, {total} events; events 1-{first} are the prompt]")
-        for k, e in enumerate(evs):
-            ls = fmt(r["run"], e, F, many)
+            print(f"[run {r['run']}: {outcome(r)}, {total} events" + ("; event 1 is the prompt" if has_prompt else "") + "]")
+        for k, b in enumerate(bs):
+            n = b[0][0]
+            ls = fmt_block(r["run"], b, F, many)
             size = sum(len(x) + 1 for x in ls)
             if direct and used + size > PAGE:
                 if not used:        # одно событие длиннее страницы
@@ -349,19 +403,21 @@ def do_show(logs, sel, o, F, direct):
                     while sum(len(x) + 1 for x in ls[:k2 + 1]) < PAGE:
                         k2 += 1
                     print("\n".join(ls[:k2]))
-                    print(f"[event {e[0]} of run {r['run']}: lines 1-{k2} of {len(ls)} are shown; the rest: runs {r['run']} "
-                          f"--from {e[0]} --to {e[0]} --format {F} | sed -n '{k2 + 1},{len(ls)}p'; a shorter view: "
-                          f"--format medium]")
+                    print(f"[event {n} of run {r['run']}: lines 1-{k2} of {len(ls)} are shown; the rest: runs {r['run']} "
+                          f"--from {n} --to {n} --format {F} | sed -n '{k2 + 1},{len(ls)}p'" +
+                          ("; a shorter view: --format medium" if F == "full" else "") +
+                          (f"; the events after it: runs {r['run']} --from {bs[k + 1][0][0]}{' ' + rest if rest else ''}"
+                           if k + 1 < len(bs) else "") + "]")
                 else:
                     hint(F, *last)
                     left = [str(x["run"]) for x in sel[ri + 1:]]
-                    print(f"[events {evs[0][0]}-{evs[k - 1][0]} of run {r['run']} are shown; next: runs {r['run']} --from "
-                          f"{e[0]}{' ' + rest if rest else ''}" + (f"; runs not shown yet: {' '.join(left)}" if left else "") + "]")
+                    print(f"[events {bs[0][0][0]}-{bs[k - 1][0][0]} of run {r['run']} are shown; next: runs {r['run']} --from "
+                          f"{n}{' ' + rest if rest else ''}" + (f"; runs not shown yet: {' '.join(left)}" if left else "") + "]")
                 return
             if ls:
                 print("\n".join(ls))
             used += size
-            last = (r, evs[:k + 1])
+            last = (r, [e for x in bs[:k + 1] for e in x])
     if direct and last:
         hint(F, *last)
 
@@ -375,7 +431,7 @@ def hint(F, r, shown):
 
 def main(argv):
     if argv and argv[0] in ("-h", "--help", "help"):
-        sys.stdout.write("runs — the runs recorded in logs/, event by event (an event = one line of logs/run_N.jsonl)\n" + EXAMPLES)
+        sys.stdout.write("runs — the runs recorded in logs/, event by event (an event = one line of logs/run_N.jsonl, \"n\" is its number)\n" + EXAMPLES)
         return 0
     o, runs, gargs = parse(argv)
     logs = find_logs()

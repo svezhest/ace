@@ -79,29 +79,33 @@ class Diverged(Exception):
 
 def load_log(path):
     ev = [json.loads(l) for l in open(path)]
-    conv, line_of = [], []          # сообщения в порядке разговора и номер строки лога у каждого
+    conv, line_of = [], []          # сообщения в порядке разговора и номер строки лога (= номер события) у каждого
     for i, e in enumerate(ev, 1):
-        if "message" in e:
-            conv.append(e["message"])
+        assert e.get("n") == i, f"{path}: line {i} is not event {i} (the log is not in the form with event numbers)"
+        for m in e["messages"] if "messages" in e else [e["message"]] if "message" in e else []:   # событие 1 — промпт
+            conv.append(m)
             line_of.append(i)
     return ev, conv, line_of
 
 
 def end_of_log(ev):
     end = ev[-1] if ev[-1].get("call") == "end" else {}
-    rec = {k: v for k, v in end.items() if k not in ("event", "call")}
+    rec = {k: v for k, v in end.items() if k not in ("n", "event", "call")}
     by_task = rec.get("reason") not in (None, "stopped") and rec.get("detail") != "repeated reply"
     return rec, by_task
 
 
 def alf_episode(bridge, ev, sent_replies, state, diverge):
-    """Задача ALF из записи: start и send отдают сообщения, которые записаны после соответствующего вызова."""
-    sends, cur = [], None
-    for e in ev:
-        if e["event"] == "bridge" and e["call"] in ("start", "send"):
+    """Задача ALF из записи: start отдаёт сообщения задачи из события 1 (поле env — их номера среди messages), send —
+    сообщения, записанные после соответствующего вызова; not_shown — то, что харнесс в разговор не положил."""
+    first = ev[0] if ev and ev[0]["event"] == "prompt" else {}
+    cur = {"messages": list(first.get("not_shown") or []), "shown": [first["messages"][i - 1] for i in first.get("env") or []]}
+    sends = [cur]
+    for e in ev[1:]:
+        if e["event"] == "bridge" and e["call"] == "send":
             cur = {"messages": list(e.get("not_shown") or []), "shown": []}
             sends.append(cur)
-        elif e["event"] == "env" and cur is not None:
+        elif e["event"] == "env":
             cur["shown"].append(e["message"])
     end_rec, by_task = end_of_log(ev)
 
@@ -134,12 +138,12 @@ OUT_HEAD, OUT_TAIL = "Output:\n```\n", "```\n\n"
 
 
 def app_episode(bridge, ev, sent_replies, state, diverge):
-    """Цикл AppWorld из записи: fill подставляет записанные значения слотов, execute отдаёт записанный вывод."""
+    """Цикл AppWorld из записи: start подставляет записанные значения слотов (событие 1), send отдаёт записанный вывод."""
     import re
-    slots = next((e.get("slots") for e in ev if e.get("call") == "fill"), None) or {}
+    slots = next((e["slots"] for e in ev if e.get("slots")), None) or {}
     execs = []
     for i, e in enumerate(ev):
-        if e["event"] == "bridge" and e.get("call") == "execute":
+        if e["event"] == "bridge" and e.get("call") == "send":
             out = None
             for f in ev[i + 1:]:
                 if f["event"] == "env":
@@ -148,14 +152,14 @@ def app_episode(bridge, ev, sent_replies, state, diverge):
                     break
                 if f["event"] == "bridge" or f["event"] == "model":
                     break
-            execs.append({"code": e["code"], "out": out})
+            execs.append({"code": e["sent"], "out": out})
     end_rec, by_task = end_of_log(ev)
 
     class Episode:
         def __init__(self):
             self.steps, self.finished, self.end = 0, False, None
 
-        def fill(self, text):
+        def start(self, text):
             def sub(m):
                 name = m.group(1).strip()
                 if name not in slots:
@@ -164,7 +168,7 @@ def app_episode(bridge, ev, sent_replies, state, diverge):
                 return slots[name]
             return re.sub(r"{{(.*?)}}", sub, text)
 
-        def execute(self, code):
+        def send(self, code):
             i = self.steps
             if i >= len(execs):
                 diverge(kind="bridge", call=state["call"], text="the harness runs code the log does not have",
@@ -216,9 +220,9 @@ def play(bench, src, log, at=None, cover=None, watch=None, past_prompt=False):
             j = next((j for j, (a, b) in enumerate(zip(cur, ref)) if key(a) != key(b)), min(len(cur), len(ref)))
             jm, j = j + n_new, j + n_old   # jm — в сообщениях харнесса, j — в логе
             extra = {"new_all": messages, "old_all": want} if k == 0 else {}
-            # 11.11, для сводки: сколько шагов задачи (execute / send) было в логе до этого вызова и сколько сделал харнесс
+            # 11.11, для сводки: сколько шагов задачи (send) было в логе до этого вызова и сколько сделал харнесс
             # сейчас; чьё сообщение стояло в логе на месте расхождения и перед ним (env / harness / model)
-            steps_log = sum(1 for e in ev[:line_of[model_pos[k]] - 1] if e["event"] == "bridge" and e.get("call") in ("execute", "send"))
+            steps_log = sum(1 for e in ev[:line_of[model_pos[k]] - 1] if e["event"] == "bridge" and e.get("call") == "send")
             diverge(kind="model", call=k + 1, text="what the model sees differs from the log", at=j,
                     new=messages[jm:jm + 3], old=want[j:j + 3] or [conv[model_pos[k]]], bench=bench,
                     ran_log=steps_log, ran_now=state["send"], was=ev[line_of[j] - 1]["event"] if j < len(want) else "model",

@@ -23,7 +23,7 @@ F = json.load(open(a.finding))
 FIND = F["findings"][a.index - 1]
 RUN = F["run"]
 
-RUNS_README = """- `runs` — a program that prints the runs recorded in `logs/`. A run is a list of events: one event is one line of `logs/run_N.jsonl`, and its number is the number of that line. Each event has a kind: `prompt` — everything the model got before its first reply; `model` — a reply of the model; `env` — what the task answered; `harness` — a message the harness added; `bridge` — a record of a call through the bridge, not a message. A message also has the role it was sent with.
+RUNS_README = """- `runs` — a program that prints the runs recorded in `logs/`. A run is a list of events in the order of time: one event is one line of `logs/run_N.jsonl`, and its number is the field `n` of that line. Each event has a kind: `prompt` — event 1: everything the model got before its first reply, printed in parts under the number 1 (the fields of the event and the tools given to the model, if there are any, then its messages one by one); `model` — a reply of the model; `env` — what the task answered; `harness` — a message the harness added; `bridge` — a record of a call through the bridge, not a message. A message also has the role it was sent with.
 ```
 $ runs                                      the runs: number, outcome, events
 $ runs --outcome failed                     only the failed ones (also: ok, or a reason from the list)
@@ -41,6 +41,13 @@ $ runs 6 --from 40 --to 42
 40 model assistant | I will list the files.⏎tool call run_tool: {"name": "ls", "args": {"path": "/data"}}
 41 env tool | a.csv⏎b.csv⏎c.csv⏎d.csv⏎e.csv⏎f.csv⏎g.csv⏎h.csv⏎i.csv⏎j.csv⏎k.csv⏎l.csv⏎m.csv⏎n.csv… (+3911 chars)
 42 harness user | You have 5 steps left.
+```
+  The prompt is event 1; each of its messages is a line with this number:
+```
+$ runs 6 --to 2
+1 prompt system | You work with the files in /data. Use the tool run_tool.
+1 prompt user | How many csv files are there?
+2 model assistant | I will list the files.⏎tool call run_tool: {"name": "ls", "args": {"path": "/data"}}
 ```
   The whole text:
 ```
@@ -75,7 +82,7 @@ The note may be inaccurate: inspect the runs rather than believing it blindly. I
 # The logs
 - README.md describes the layout and the program runs, which prints the runs event by event.
 - logs/results.jsonl says which runs passed and which failed.
-- The kind of an event says who produced it: prompt — what the model was given before its first reply; model — a reply of the model; env — the environment's answer, as the model received it; harness — a message the harness added; bridge — a record of a call between the harness and the environment, which the model does not see.
+- The kind of an event says who produced it: prompt — event 1: everything the model was given before its first reply, printed in parts under the number 1; model — a reply of the model; env — the environment's answer, as the model received it; harness — a message the harness added; bridge — a record of a call between the harness and the environment, which the model does not see.
 
 # Examples of commands
 - The place the colleague names, with the whole text:

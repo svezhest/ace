@@ -1,10 +1,11 @@
 """Event log of one episode (logs/run_N.jsonl), from the conversation and the record of the bridge's calls.
 
-Events ("event"): bridge — fill (the values put into the prompt's slots) / execute (code run by the
-benchmark's loop, "step" — its number) / end (how the loop ended the episode); prompt — a message the
-harness built from src/starting_prompt.md; env — a message with the benchmark's output, as the model
-received it; model — the model's reply; harness — other messages of the harness ("from": its file in
-src/). The "message" fields in order are the conversation as the model saw it."""
+One event per line, in the order of time; "n" is its number. Event 1 is the prompt: "messages" of the first
+request to the model, with what the bridge's start filled it with ("template": the file in src/, "slots": the
+values put into its slots). Then: model — the model's reply; bridge — send ("sent": the code handed to the
+benchmark's loop) / end (how the loop ended the episode); env — a message with the benchmark's output, as the
+model received it; harness — other messages of the harness ("from": its file in src/). The messages of event 1
+and then the "message" fields in order are the conversation as the model saw it."""
 import re
 from pathlib import Path
 
@@ -25,25 +26,25 @@ def slots_of(template, text):
 
 
 class Recorder:
-    """Records the bridge's calls (fill, execute) of one episode, with the number of model calls so far."""
+    """Records the bridge's calls (start, send) of one episode, with the number of model calls so far."""
 
     def __init__(self, episode, llm):
         self.calls = []
-        fill, execute = episode.fill, episode.execute
+        start, send = episode.start, episode.send
 
-        def rec_fill(text):
-            out = fill(text)
-            self.calls.append({"call": "fill", "text": text, "out": out})
+        def rec_start(text):
+            out = start(text)
+            self.calls.append({"call": "start", "text": text, "out": out, "after_model": len(llm.calls)})
             return out
 
-        def rec_execute(code):
-            out = execute(code)
-            self.calls.append({"call": "execute", "code": code, "out": out, "after_model": len(llm.calls)})
+        def rec_send(code):
+            out = send(code)
+            self.calls.append({"call": "send", "code": code, "out": out, "after_model": len(llm.calls)})
             return out
-        episode.fill, episode.execute = rec_fill, rec_execute
+        episode.start, episode.send = rec_start, rec_send
 
     def codes(self):
-        return [c["code"] for c in self.calls if c["call"] == "execute"]
+        return [c["code"] for c in self.calls if c["call"] == "send"]
 
 
 def honest(codes, outputs):
@@ -59,29 +60,44 @@ def honest(codes, outputs):
     return True
 
 
+def numbered(ev, messages):
+    """Puts the number first in every event; checks that the events hold the conversation, in order."""
+    ev = [{"n": n, **e} for n, e in enumerate(ev, 1)]
+    assert [m for e in ev for m in (e["messages"] if "messages" in e else [e["message"]] if "message" in e else [])] == messages
+    return ev
+
+
 def events(messages, rec, end, src, n_first):
-    """n_first: the number of messages in the first request to the model (the prompt, before any reply)."""
+    """n_first: the number of messages in the first request to the model (the prompt, before any reply).
+    A call of start after the first one is its own bridge event (start), at its place in time."""
     md = {p.read_text(): f"src/{p.name}" for p in sorted(Path(src).glob("*.md"))}
     template = (Path(src) / "starting_prompt.md").read_text()
-    fills = [c for c in rec.calls if c["call"] == "fill"]
-    filled = " ".join(c["out"] + "\n\n" for c in fills)
-    execs = [c for c in rec.calls if c["call"] == "execute"]
-    ev, model_n, step, pending = [], 0, 0, None
-    for c in fills:
+    starts = [c for c in rec.calls if c["call"] == "start"]
+    sends = [c for c in rec.calls if c["call"] == "send"]
+
+    def filled(c):
         s = slots_of(c["text"], c["out"]) if c["text"] == template.lstrip() else None
-        ev.append({"event": "bridge", "call": "fill", **({"template": "src/starting_prompt.md", "slots": s}
-                                                          if s is not None else {"text": c["text"]})})
-    for i, m in enumerate(messages):
+        return {"template": "src/starting_prompt.md", "slots": s} if s is not None else {"text": c["text"]}
+
+    ev, model_n, pending = [{"event": "prompt", "messages": messages[:n_first]}], 0, None
+    if starts:
+        ev[0].update(filled(starts.pop(0)))
+
+    def bridge():
+        nonlocal pending
+        while starts and starts[0]["after_model"] <= model_n:
+            ev.append({"event": "bridge", "call": "start", **filled(starts.pop(0))})
+        while sends and sends[0]["after_model"] <= model_n:
+            pending = sends.pop(0)
+            ev.append({"event": "bridge", "call": "send", "sent": pending["code"]})
+
+    bridge()
+    for m in messages[n_first:]:
         c = m.get("content") or ""
-        if i < n_first and c and c in filled:
-            ev.append({"event": "prompt", "from": "src/starting_prompt.md", "message": m})
-        elif m["role"] == "assistant" and i >= n_first:
+        if m["role"] == "assistant":
             model_n += 1
-            ev.append({"event": "model", "call": model_n, "message": m})
-            while execs and execs[0]["after_model"] == model_n:
-                step += 1
-                pending = execs.pop(0)
-                ev.append({"event": "bridge", "call": "execute", "step": step, "code": pending["code"]})
+            ev.append({"event": "model", "message": m})
+            bridge()
         elif pending is not None and m["role"] == "user" and (pending["out"] or "") in c:
             ev.append({"event": "env", "message": m})
             pending = None
@@ -90,5 +106,4 @@ def events(messages, rec, end, src, n_first):
         else:
             ev.append({"event": "harness", "message": m})
     ev.append({"event": "bridge", "call": "end", **(end or {"reason": "stopped"})})
-    assert [e["message"] for e in ev if "message" in e] == messages
-    return ev
+    return numbered(ev, messages)

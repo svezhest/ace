@@ -1,10 +1,12 @@
 """Event log of one episode (logs/run_N.jsonl), from the conversation and the record of the bridge's calls.
 
-Events ("event"): bridge — start / send (a reply handed to the task; "not_shown": the task's messages the
-harness did not put into the conversation) / end (how the task ended the episode); prompt — the system
-message built from src/starting_prompt.md; env — a message of the task, as the model received it; model —
-the model's reply; harness — other messages of the harness ("from": its file in src/). The "message"
-fields in order are the conversation as the model saw it."""
+One event per line, in the order of time; "n" is its number. Event 1 is the prompt: "messages" (and "tools")
+of the first request to the model, with what the bridge's start gave ("env": the numbers of the messages that
+are the task's own; "not_shown": the task's messages the harness did not put into the conversation). Then:
+model — the model's reply; bridge — send (the reply was handed to the task as it is; "not_shown" as above) /
+end (how the task ended the episode); env — a message of the task, as the model received it; harness — other
+messages of the harness ("from": its file in src/). The messages of event 1 and then the "message" fields in
+order are the conversation as the model saw it."""
 import json
 from pathlib import Path
 
@@ -51,35 +53,41 @@ def honest(sent, outputs):
     return True
 
 
-def events(messages, rec, end, src):
+def numbered(ev, messages):
+    """Puts the number first in every event; checks that the events hold the conversation, in order."""
+    ev = [{"n": n, **e} for n, e in enumerate(ev, 1)]
+    assert [m for e in ev for m in (e["messages"] if "messages" in e else [e["message"]] if "message" in e else [])] == messages
+    return ev
+
+
+def events(messages, rec, end, src, n_first, tools=None):
+    """n_first: the number of messages in the first request to the model; tools: the tools of that request."""
     md = {p.read_text(): f"src/{p.name}" for p in sorted(Path(src).glob("*.md"))}
     conv = {_key(m) for m in messages}
     calls = list(rec.calls)
-    ev, env_keys, model_n, turn = [], set(), 0, 0
+    env_keys = set()
 
-    def bridge(c):
-        nonlocal turn
-        e = {"event": "bridge", "call": c["call"]}
-        if c["call"] == "send":
-            turn += 1
-            e["turn"] = turn
-        hidden = [m for m in c["messages"] if _key(m) not in conv]
-        if hidden:
-            e["not_shown"] = hidden
+    def hidden(c):
         env_keys.update(_key(m) for m in c["messages"])
-        ev.append(e)
+        return [m for m in c["messages"] if _key(m) not in conv]
 
+    first = {"event": "prompt", "messages": messages[:n_first]}
+    if tools:
+        first["tools"] = tools
     if calls and calls[0]["call"] == "start":
-        bridge(calls.pop(0))
-    for m in messages:
+        h = hidden(calls.pop(0))
+        # the system message is the harness's (built from src/starting_prompt.md), also when its text equals the task's own
+        first["env"] = [i for i, m in enumerate(first["messages"], 1) if m["role"] != "system" and _key(m) in env_keys]
+        if h:
+            first["not_shown"] = h
+    ev = [first]
+    for m in messages[n_first:]:
         k = _key(m)
         if m["role"] == "assistant":
-            model_n += 1
-            ev.append({"event": "model", "call": model_n, "message": m})
+            ev.append({"event": "model", "message": m})
             if calls and _key(calls[0]["reply"]) == k:
-                bridge(calls.pop(0))
-        elif m["role"] == "system":
-            ev.append({"event": "prompt", "from": "src/starting_prompt.md", "message": m})
+                h = hidden(calls.pop(0))
+                ev.append({"event": "bridge", "call": "send", **({"not_shown": h} if h else {})})
         elif k in env_keys:
             ev.append({"event": "env", "message": m})
         elif (m.get("content") or "") in md:
@@ -87,5 +95,4 @@ def events(messages, rec, end, src):
         else:
             ev.append({"event": "harness", "message": m})
     ev.append({"event": "bridge", "call": "end", **(end or {"reason": "stopped"})})
-    assert [e["message"] for e in ev if "message" in e] == messages
-    return ev
+    return numbered(ev, messages)
