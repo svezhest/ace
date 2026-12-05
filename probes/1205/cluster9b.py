@@ -31,7 +31,7 @@ TOOLS = [{"type": "function", "function": {
         "notes": {"type": "array", "items": {"type": "integer"}, "description": "The numbers of the notes in this group"}},
         "required": ["failure", "notes"]}}}, "required": ["groups"]}}}]
 EXAMPLE = 'groups(groups=[{"failure": "…", "notes": [1, 4]}, {"failure": "…", "notes": [2]}, {"failure": "…", "notes": [3]}])'
-first = "The notes:\n\n" + "\n\n".join(f"[{i}] run {n['run']}, event {n['event']}:\n{n['description']}" for i, n in enumerate(NOTES, 1))
+first = "The notes:\n\n" + "\n\n".join((f"[{i}] run {n['run']}, event {n['event']}:\n{n['description']}" if n.get('event') is not None else f"[{i}] runs {n['run']}:\n{n['description']}") for i, n in enumerate(NOTES, 1))
 
 
 def errors(args):
