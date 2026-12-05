@@ -503,3 +503,6 @@ succeed despite the problem; that means the problem still needs to be fixed.»
 got: …»; тикет не записывается, сессия продолжается. Папка разборов: `cs-masters/thesis/papers/reviews/` (69 файлов).
 Не разобраны и отданы агентам Opus 5.5: AdaEvolve, EvoX, AlphaEvolve, OpenEvolve, ShinkaEvolve; GEPA разобран.
 Список «adaevolve, evox...» понят как методы из моего сообщения о SkyDiscover [толкование моё].
+
+Слова автора (05.12 21:52) на находку «в тикете ALF 01 номера ходов вместо событий» и мои три варианта, дословно:
+> нет, так не пойдет. почему он пишет turn?
