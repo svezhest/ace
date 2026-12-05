@@ -17,7 +17,7 @@ for r in runs:
 def ev_text(f):
     L = logs[f['run']]; out = []
     for n in range(max(f['p'] + 1, f['event'] - 2), min(len(L), f['event'] + 2) + 1):
-        e = L[n - 1]; m = e.get('code') or e.get('message') or ''; m = m.get('content', '') if isinstance(m, dict) else str(m); out.append(m[:1500] if e['event'] != 'prompt' else '')
+        e = L[n - 1]; m = e.get('code') or e.get('message') or ''; m = json.dumps(m, ensure_ascii=False) if not isinstance(m, str) else m; out.append(m[:1500] if e['event'] != 'prompt' else '')
     return ' '.join(out)
 tok = lambda s: re.findall(r'[a-z_]{3,}', s.lower())
 def tfidf(texts):

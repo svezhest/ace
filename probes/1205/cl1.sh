@@ -7,5 +7,6 @@ one() { in=$1 s=$2; tag=${in}_s$s
   (cd $W && python3 $M/probes/1205/cluster9b.py --notes $H/in/$in.json --tag $tag --home $H --seed $s --stand think9c7) > $H/$tag.out 2>&1
   echo "$(date +%H:%M:%S) $tag $(tail -n 1 $H/$tag.out | cut -c1-260)"; }
 for t in 01 02 03 04 05 06 07 08 09 10 11 12; do one t$t 1; done
-one all 1; one all 2
+for t in 01 02 03 04 05 06; do one a$t 1; done
+one all 1; one all 2; one aall 1
 echo "$(date +%H:%M:%S) CL1 done"
