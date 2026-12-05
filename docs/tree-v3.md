@@ -242,3 +242,9 @@ in failed ones is not what made the failed ones fail»; отказ осталс�
 второй фразы (не его слова): раз поломка есть и в удачном прогоне, полезно, чем он отличается, — в описании `report`
 вместо «say so in the description» стало «say in the description what went differently in them».
 ND1, ND2, FC1, DF1 сняты со старым промптом.
+
+**05.12 13:55, там же.** Автор: «какие еще удачные в report?», «смотри, какой формат я предложил вчера на скорую руку?» — формат
+от 04.12: «точное описание поломки, [{run:N1, steps:[...] explanation:str}, ...]», про удачные прогоны в нём ничего
+нет. Фразу «If it also happens in runs that passed, list them too and say…» в описании `report` вписал я (DF1, «что я
+выбрал сам», п. 5) и час назад ещё дописал её по догадке. Убрана из обоих промптов целиком: `runs` — прогоны, где
+поломка есть, у каждого свои `steps` и `explanation`.

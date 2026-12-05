@@ -68,7 +68,7 @@ The note can also be wrong: what it describes is not in the log. Then reject it.
 - bash(command): a read-only shell in the working directory. Programs: PROGRAMS. Pipes, ';', '&&', '||', $(...), for/while loops and if work. Nothing can be written except in SCRATCH/. Long output is truncated.
 - The shell is bash 3.2 with macOS/BSD utilities: GNU-only options are missing (use grep -E, not grep -P; no find -printf).
 - python3 is available (standard library; no network); files can be written only in SCRATCH/.
-- report(description, runs): record the ticket. description — the failure as it shows in the runs you found: what happens in the log, not how to repair it. runs — one item for each run where it happens: {"run": N, "steps": [the numbers of the events where it shows in that run], "explanation": "how it shows in that run"}. If it also happens in runs that passed, list them too and say in the description what went differently in them. A later report replaces the earlier one.
+- report(description, runs): record the ticket. description — the failure as it shows in the runs you found: what happens in the log, not how to repair it. runs — one item for each run where it happens: {"run": N, "steps": [the numbers of the events where it shows in that run], "explanation": "how it shows in that run"}. A later report replaces the earlier one.
 - reject(reason): record that the note is not a failure to act on, and why.
 - finish(): end the work.
 
