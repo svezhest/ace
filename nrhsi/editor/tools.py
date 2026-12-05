@@ -48,7 +48,7 @@ def edit_call(run, args, res):
     rec["call"] = run.st["tool_calls"]
     rec["final"] = bool(run.final_left)
     run.items.append(rec)
-    res["edit"] = {k: rec.get(k) for k in ("rel", "fail", "applied", "syntax")}
+    res["edit"] = {k: rec.get(k) for k in ("rel", "fail", "applied", "syntax", "noop", "loose")}
     if rec.get("applied"):
         run.seen.clear()                     # файлы изменились: повтор чтения разрешён
         checks = GA.edit_checks(run)

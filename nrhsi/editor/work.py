@@ -1,4 +1,4 @@
-"""Рабочий каталог сессии: work/<tag>/ = README.md, src/ и logs/ вида + tests/ (smoke, rerun, runs); профиль песочницы,
+"""Рабочий каталог сессии: work/<tag>/ = README.md, src/ и logs/ вида + tests/orig_src; профиль песочницы,
 хэш дерева, diff копии с видом."""
 import glob
 import hashlib
@@ -41,16 +41,41 @@ run 3 (failed): diverges at model call 17 (log line 52): what the model sees dif
 
 READ_FAILED = "  - Read the failed runs; the passed runs are there for comparison and grep.\n"
 
-RUNS_README = ("- `tests/runs.py` — reads the runs recorded in `logs/`. `python3 tests/runs.py steps N` prints run N in short, "
-               "one line per model call: its number, the log line, what the model sent → the first line of what came "
-               "back (`steps N 20-30`: calls 20-30). The call numbers are those in the output of `tests/rerun.py`. "
-               "`python3 tests/runs.py show N 40-45` prints lines 40-45 of the log in full.\n")
+RUNS_README = """- `runs` — a program that prints the runs recorded in `logs/`. A run is a list of events: one event is one line of `logs/run_N.jsonl`, and its number is the number of that line. Each event has a kind: `prompt` — everything the model got before its first reply; `model` — a reply of the model; `env` — what the task answered; `harness` — a message the harness added; `bridge` — a record of a call through the bridge, not a message. A message also has the role it was sent with.
+```
+$ runs                                      the runs: number, outcome, events
+$ runs --outcome failed                     only the failed ones (also: ok, or a reason from the list)
+$ runs 6                                    run 6, one line per event
+$ runs 6 --from 40 --to 45 --format full    events 40-45 with their whole text
+$ runs 6 --from -3 --format medium          the last three events; a long text is cut in the middle
+$ runs 6 --event prompt --format medium     what the model got before its first reply
+$ runs 6 --event model,harness              only these kinds of events (-KIND leaves a kind out)
+$ runs 6 grep -i "error"                    grep over the whole text of run 6
+$ runs --outcome failed grep -c "error" --event env     a count for each failed run
+```
+  One line per event (`⏎` stands for a line break inside the event):
+```
+$ runs 6 --from 40 --to 42
+40 model assistant | I will list the files.⏎tool call run_tool: {"name": "ls", "args": {"path": "/data"}}
+41 env tool | a.csv⏎b.csv⏎c.csv⏎d.csv⏎e.csv⏎f.csv⏎g.csv⏎h.csv⏎i.csv⏎j.csv⏎k.csv⏎l.csv⏎m.csv⏎n.csv… (+3911 chars)
+42 harness user | You have 5 steps left.
+```
+  The whole text:
+```
+$ runs 6 --from 40 --to 40 --format full
+==> 40 model assistant <==
+I will list the files.
+tool call run_tool: {"name": "ls", "args": {"path": "/data"}}
+```
+  `--format json` prints the lines of `logs/run_N.jsonl` as they are.
+"""
 
 
 def runs_py():
-    """10.11: bin/runs (навигация по логам, инструмент исследователя) — в копию писателя как tests/runs.py."""
+    """bin/runs_steps (прежняя runs: steps / show) — как tests/runs.py в копию оценщика (review.full_and_work): по ней
+    собираются шаги его входа. У писателя с 03.12 — программа runs (bin/runs), в его копии tests/runs.py нет."""
     from .. import plain
-    src = open(os.path.join(os.path.dirname(C.SMOKE), "..", "bin", "runs")).read()
+    src = open(os.path.join(os.path.dirname(C.SMOKE), "..", "bin", "runs_steps")).read()
     src = plain.strip(src.split("\n", 1)[1])[0]       # без строки запуска, комментариев и докстрингов
     for cmd in ("show", "grep", "steps", "--help"):
         src = src.replace(f"runs {cmd}", f"python3 tests/runs.py {cmd}")
@@ -117,7 +142,7 @@ def tool_run(run, name, args=""):
 
 
 def build_work(bench, tag):
-    """Рабочая копия вида: README.md (+ описание tests/), src/, logs/, tests/ (smoke, rerun, runs, orig_src)."""
+    """Рабочая копия вида: README.md (+ описание runs), src/, logs/, tests/orig_src."""
     C.BENCH = bench
     view, v = C.VIEWS[bench], f"{C.HERE}/work/{tag}"
     if os.path.lexists(v):
@@ -127,14 +152,11 @@ def build_work(bench, tag):
     assert readme.count(READ_FAILED) == 1   # 4.11, автор: писатель сначала доверяет коллеге (строка — для ревьювера)
     readme = readme.replace(READ_FAILED, "").rstrip("\n") + "\n"
     with open(f"{v}/README.md", "w") as f:
-        f.write(readme + RUNS_README.replace(" The call numbers are those in the output of `tests/rerun.py`.", ""))   # 13.11: без rerun и smoke — вердикт даёт оценщик
+        f.write(readme + RUNS_README)   # 13.11: без rerun и smoke — вердикт даёт оценщик; 03.12 (RN): runs — программа
     shutil.copytree(f"{view}/src", f"{v}/src", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(f"{view}/src", f"{v}/tests/orig_src", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(f"{view}/logs", f"{v}/logs")
     # 13.11 (автор): rerun и smoke в копии нет — вердикт по правке даёт оценщик на finish (nrhsi/editor/review.py)
-    for name, text in (("runs.py", runs_py()),):
-        with open(f"{v}/tests/{name}", "w") as f:
-            f.write(text)
     for p in glob.glob(f"{v}/src/*"):
         assert os.stat(p).st_nlink == 1, p          # копия, не жёсткая ссылка
     for d, dirs, files in os.walk(v, topdown=False):    # время файлов одно на все сессии: ls -la не разводит пары
