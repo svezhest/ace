@@ -22,7 +22,7 @@ PYTHON_LINE
 - A prompt is an instruction to the agent on every task it gets. When you change one, write each instruction as what the agent should do (where something should not be done, also say what to do instead), and keep it general: the names, values and exact condition of the task in an observation stay out of it.
 
 # Example
-A session on another harness. The observation: "In run 3 a command printed more output than the harness passes on; the harness cut it without saying so, and the model took the cut output for the whole output (logs/run_3.jsonl:41)."
+A session on another harness. The observation: "In run 3 a command printed more output than the harness passes on; the harness cut it without saying so, and the model took the cut output for the whole output (run 3, event 41)."
 
 bash(command="grep -n 'MAX_OUT' -A 3 src/tools.py")
 -> 12:MAX_OUT = 4000
@@ -30,7 +30,7 @@ bash(command="grep -n 'MAX_OUT' -A 3 src/tools.py")
 edit(path="src/tools.py", old_string="    return out[:MAX_OUT]", new_string="    return out[:MAX_OUT] + '\\n[the output may be cut]'")
 check()
 -> The reviewer checked your change against the observation. It does not accept it yet.
-   Run 2, event 31: the output was 300 characters, complete, and the model now gets "[the output may be cut]" after it. The change also touches steps where nothing was cut.
+   Run 2, event 31: the output was 300 characters, complete, and the model now gets "[the output may be cut]" after it. The change also touches events where nothing was cut.
 bash(command="sed -n '40,50p' src/tools.py")
 edit(path="src/tools.py", old_string="    return out[:MAX_OUT] + '\\n[the output may be cut]'", new_string="    if len(out) > MAX_OUT:\n        return out[:MAX_OUT] + f'\\n[output cut: {len(out)} characters, the first {MAX_OUT} shown]'\n    return out")
 check()
