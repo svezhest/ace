@@ -18,8 +18,12 @@ sys.path.insert(0, os.path.join(ROOT, "probes", "1112"))
 import ev_input as EI  # noqa: E402
 import ev_judge as EJ  # noqa: E402
 
-STAND = "haiku"          # оценщик: Haiku 5.5 через `claude -p` (автор 18.11: исключить влияние оценщика; EV29 — 20 из 25,
-                         # 27B — 19); 17.11 — eval9t (9B с рассуждением, бюджет 2048 резал), до 17.11 — plain27
+STAND = "eval9m7"        # оценщик: 9B с рассуждением (автор 04.12: «оценщик в графе 9б»; 05.12: со ступенями EV42 и формой
+                         # EV19b — «и то и то получилось со ступенями»). Профиль — выборка eval9e_med на стенде stand9q7.
+                         # "haiku" — Haiku 5.5 через `claude -p` (18.11–05.12; EV29 — 20 из 25, 27B — 19)
+PROMPT_CODE, PROMPT_TEXT = "runs_v2_steps", "prompt_edit_details"
+ASK_VERDICT = "Write the Where and Verdict lines now."      # добор вердикта одной репликой (EV38)
+ASK_VERDICT_TEXT = "Write the Verdict line now."
 HAIKU_CWD = tempfile.mkdtemp(prefix="review_haiku_")   # пустая папка: никакого проектного контекста
 
 
@@ -45,6 +49,41 @@ def _haiku(system, user):
         raise RuntimeError(err)
     return {"choices": [{"message": {"content": d.get("result") or ""}}], "usage": d.get("usage"),
             "models": list(d.get("modelUsage") or {})}
+
+
+def _chat9(prof, messages, seed):
+    """Вызов 9B, как в EV38/EV42: выборка профиля, кэш промпта только на чтение."""
+    import urllib.request
+    ag = prof["agent"]
+    gw = prof["gateways"][ag["gateway"]]
+    body = {"model": prof["model"], "messages": messages, "temperature": ag["temperature"], "seed": seed,
+            "max_tokens": ag["max_tokens"], "prompt_cache": "read"}
+    body.update(ag.get("sampling") or {})
+    if ag["thinking"]:
+        body["enable_thinking"] = True
+        if ag.get("think_budget"):
+            body["thinking_budget"] = ag["think_budget"]
+    req = urllib.request.Request(f"http://127.0.0.1:{gw['port']}/v1/chat/completions", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", "Authorization": "Bearer x"})
+    with urllib.request.urlopen(req, timeout=3600) as r:
+        return json.load(r)
+
+
+def _ask9(prof, system, user, seed, follow):
+    """Вызов и, если в ответе нет вердикта, один добор в той же беседе (EV38) -> ответ в форме chat.completions;
+    content — весь текст оценщика (с добором), calls — число вызовов."""
+    msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    r = _chat9(prof, msgs, seed)
+    c = r["choices"][0]["message"].get("content") or ""
+    if EJ.parse(c)[0] is None:
+        msgs += [{"role": "assistant", "content": c}, {"role": "user", "content": follow}]
+        r2 = _chat9(prof, msgs, seed + 100)
+        c2 = r2["choices"][0]["message"].get("content") or ""
+        r2["choices"][0]["message"]["content"] = (c.rstrip() + "\n" + c2.lstrip()) if c.strip() else c2
+        r2["calls"] = 2
+        return r2
+    r["calls"] = 1
+    return r
 
 
 def full_and_work():
@@ -92,8 +131,8 @@ def review(run):
     rec, bad = {"type": "review", "call": run.st["tool_calls"], "stand": STAND, "parts": []}, []
     try:
         parts = [("code", EI.build_from([(0, final)], full, C.BENCH, obs, work, tag, blocks=True, logic_only=True,
-                                         win=(6, 0), sparse=((15, 10), (10, 5), (7, 3)), v2=True, named=named), "runs_v2"),
-                 ("prompt", EI.build_prompt_from(final, full, C.BENCH, obs), "prompt_edit")]
+                                         win=(6, 0), sparse=((15, 10), (10, 5), (7, 3)), v2=True, named=named), PROMPT_CODE),
+                 ("prompt", EI.build_prompt_from(final, full, C.BENCH, obs), PROMPT_TEXT)]
     except subprocess.TimeoutExpired as e:
         # 14.11 (EV16 00): перепрогон не кончился — харнесс, вероятно, крутится без вызова модели; это факт о правке
         text = (f"Replaying the recorded runs on the changed src/ did not finish within {int(e.timeout) // 60} minutes. "
@@ -110,11 +149,13 @@ def review(run):
         d = os.path.join(ROOT, "runs", "review_in", os.path.basename(run.root)); os.makedirs(d, exist_ok=True)
         open(os.path.join(d, f"{run.st['tool_calls']}_{name}.txt"), "w").write(user)
         t0 = time.time()
-        r = _haiku(EI.PROMPTS[prompt], user) if STAND == "haiku" else EJ.call(prof, EI.PROMPTS[prompt], user, 1)
+        r = (_haiku(EI.PROMPTS[prompt], user) if STAND == "haiku" else
+             _ask9(prof, EI.PROMPTS[prompt], user, 1, ASK_VERDICT if name == "code" else ASK_VERDICT_TEXT))
         content = r["choices"][0]["message"].get("content") or ""
         v = EJ.parse(content)[0]
         rec["parts"].append({"part": name, "verdict": v, "sec": round(time.time() - t0, 1), "chars_in": len(user),
-                             "content": content, "usage": r.get("usage"), "models": r.get("models")})
+                             "content": content, "usage": r.get("usage"), "models": r.get("models"),
+                             "calls": r.get("calls"), "prompt": prompt})
         if v != "Ok":
             bad.append((name, content))
     if not bad:

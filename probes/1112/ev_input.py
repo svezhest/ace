@@ -86,6 +86,18 @@ Then:
 Where: run N, event K: the place in the replay that decides your verdict.
 Verdict: Ok or Failed"""
 PROMPTS["runs_v2"] = f"{_INTRO}\n\n{_GOAL_V2}\n\nYou get {_GIVEN_EVENTS}\n\n{_FORM_RUNS_EVENT}"
+# 05.12 (автор: «и то и то получилось со ступенями»): оценщик 9B — со ступенями EV42. Обе переписаны под события
+# (в EV42 они были в словах «step»; с входом в событиях не мерены):
+# EV39 — как читать события вокруг ответа модели; EV41 — сначала правило из наблюдения, потом сверка прогонов.
+_LAYOUT_EVENTS = (" The events of a run go in the order of the log: a reply of the model (model) is followed by the "
+                  "call it led to (bridge) and by what came back to the model (env, harness); so what the model had "
+                  "in front of it when it wrote a reply is the events before that reply, and the events after it, up "
+                  "to the next reply of the model, are the answer to it.")
+_RULE_FIRST = ("First write, in one sentence, what the observation says makes a place in a run part of the problem. "
+               "Then check each run against it, using what the input shows. Then a")
+assert _FORM_RUNS_EVENT.startswith("Answer in this form.")
+PROMPTS["runs_v2_steps"] = (f"{_INTRO}\n\n{_GOAL_V2}\n\nYou get {_GIVEN_EVENTS}{_LAYOUT_EVENTS}\n\n"
+                            f"{_RULE_FIRST}{_FORM_RUNS_EVENT[1:]}")
 PROMPTS["runs_w"] = f"{_INTRO}\n\n{_GOAL_V1}\n\nYou get {_GIVEN_BLOCKS.replace(_VERS, '')}\n\n{_FORM_RUNS}"
 # EV13 (автор 13.11): правку промпта смотрит отдельный оценщик — задача, промпт до и после; цель вместо запретов,
 # без условия конкретной задачи
@@ -101,6 +113,12 @@ Answer in this form. First, one line for each new or changed passage of the prom
 Then:
 Verdict: Ok or Failed"""
 assert _GOAL_V1 in SYSTEM
+# 05.12 (автор: «на промпт думаю взять ев19б»): форма EV19b — сначала выписать детали задачи из наблюдения
+_FORM_PROMPT = "Answer in this form. First, one line for each new or changed passage"
+assert PROMPTS["prompt_edit"].count(_FORM_PROMPT) == 1
+PROMPTS["prompt_edit_details"] = PROMPTS["prompt_edit"].replace(
+    _FORM_PROMPT, "Answer in this form. First, the details of the particular task from the observation: its names, "
+    "values and condition, one line each. Then one line for each new or changed passage")
 
 
 def steps_text(work, run, call, before=6):
