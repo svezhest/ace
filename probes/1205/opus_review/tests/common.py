@@ -21,9 +21,8 @@ warnings.simplefilter("ignore", ResourceWarning)
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))      # opus_review
 TMP = os.path.join(HERE, "tmp")
 HARNESS = os.path.join(HERE, "harness")
-M = "/Users/user/Projects/nrhsi"
-W = "/Users/user/Projects/nrhsi-writer"
-D = "/Users/user/Projects/nrhsi-probes/1204-DF-drafter-filter"
+M = os.path.abspath(os.path.join(HERE, "..", "..", ".."))                # репозиторий, в котором лежат тесты
+W = D = M                                                               # 05.12: все роли идут из одного дерева (nrhsi/tree.py)
 os.makedirs(TMP, exist_ok=True)
 
 
@@ -118,6 +117,10 @@ class Graph:
             bad = set(g.failed(nid))
             rows = [{"run": i, "ok": i not in bad, "reason": "x"} for i in range(1, a.m + 1)]
             open(f"{view}/logs/results.jsonl", "w").write("".join(json.dumps(r) + "\n" for r in rows))
+            for r in rows:                                   # журнал в форме раннера: событие 1 — промпт
+                open(f"{view}/logs/run_{r['run']}.jsonl", "w").write(
+                    json.dumps({"n": 1, "event": "prompt", "messages": []}) + "\n"
+                    + json.dumps({"n": 2, "event": "bridge", "call": "end", "reason": "x"}) + "\n")
             json.dump({"ok": sum(r["ok"] for r in rows), "n": len(rows)}, open(f"{view}/summary.json", "w"))
 
         def drafter(view, home, tag, run):
@@ -145,13 +148,14 @@ class Graph:
             rep = {"reject": dec[1]} if dec[0] == "reject" else {"description": f"problem at {f['event']}", "runs": dec[1]}
             open(f"{home}/logs/x_{tag}.jsonl", "w").write(json.dumps({"type": "end", "reason": "finish", "reports": [rep]}) + "\n")
 
-        def writer(a, view, home, tag, n, k):
+        def writer(a, view, home, tag, n, k, seed):
             nid = os.path.basename(view)
             repo = f"{a.out}/repo"
             branch = f"feature/ticket-{n:02d}"
             g.calls.append(("writer", nid, n, k, {
                 "branch_rev": git(repo, "rev-parse", branch).strip(),
                 "node_commit": T_nodes(a)[nid]["commit"],
+                "seed": seed,
             }))
             dec = g.writer(nid, n, k)
             for d in ("logs", "out", "work"):

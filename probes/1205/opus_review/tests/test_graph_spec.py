@@ -241,12 +241,29 @@ class Chain(unittest.TestCase):
             ks.setdefault(n, []).append(k)
         self.assertEqual(ks[1], [1, 2, 3])
         self.assertTrue(all(v == [1, 2, 3] for n, v in ks.items() if n != 1))
+
         t = g.tree()
         self.assertEqual([v["ticket"] for c, v in t["nodes"].items() if v.get("parent") == "c1"], [1])
         heads = git(g.repo, "branch", "--format=%(refname:short)").split()
         for n in ks:
             if n != 1:
                 self.assertNotIn(f"feature/ticket-{n:02d}", heads)
+
+    def test_s16b_each_link_of_the_chain_has_its_own_seed(self):
+        """GR1, 05.12: звено 2 после звена без правки получало тот же вход и то же зерно, что звено 1, и повторяло его
+        сессию ход в ход (graph_1205_app_t01_w2: 20 ходов из 20). У звеньев одной цепочки зерно разное; у первого
+        звена — зерно графа. Сессия, начатая заново после сбоя или остановки, — то же звено и то же зерно."""
+        g = Graph(**ALL_OK, writer=lambda nid, n, k: "fail" if nid == "c1" else "ok")
+        g.run()
+        seeds = {}
+        for _, nid, n, k, st in g.of("writer", "c1"):
+            seeds.setdefault(n, {}).setdefault(k, set()).add(st["seed"])
+        self.assertTrue(seeds)
+        for n, by_k in seeds.items():
+            self.assertEqual(sorted(by_k), [1, 2, 3], n)
+            self.assertTrue(all(len(v) == 1 for v in by_k.values()), by_k)          # звено всегда с одним зерном
+            self.assertEqual(len({next(iter(v)) for v in by_k.values()}), 3, by_k)   # три звена — три разных зерна
+            self.assertEqual(by_k[1], {1})                                           # зерно графа по умолчанию — 1
 
 
 class Strip(unittest.TestCase):

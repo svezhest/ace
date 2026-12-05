@@ -256,8 +256,18 @@ def filtrator(a, view, home, tag, finding_file, index, seed):
     return "ticket", t
 
 
-def covered(finding, tickets):
-    """находка покрыта: в готовом тикете узла назван её прогон с её событием -> номер тикета или None."""
+def prompt_event(view, run):
+    """номер события-промпта в прогоне (1) или None: промпт — одно событие на всё, что модель получила до первого ответа."""
+    first = json.loads(open(f"{view}/logs/run_{run}.jsonl").readline())
+    return first["n"] if first.get("event") == "prompt" else None
+
+
+def covered(finding, tickets, view):
+    """находка покрыта: в готовом тикете узла назван её прогон с её событием -> номер тикета или None.
+    Находка в событии-промпте покрытой не считается [моё, 05.12]: промпт стал одним событием, и совпадение номера
+    уже не значит «то же место» — две разные находки о промпте одного прогона иначе глушили бы друг друга."""
+    if finding["event"] == prompt_event(view, finding["run"]):
+        return None
     return next((t["n"] for t in tickets for x in t["ticket"]["runs"]
                  if x["run"] == finding["run"] and finding["event"] in x["steps"]), None)
 
@@ -270,11 +280,14 @@ def review_ok(logp):
 
 
 def writers(a, view, home, n, ticket_file, branch):
-    """цепочка писателей на тикет n -> (каталог src с правкой, принятой оценщиком, или None; сколько писателей; ошибки)."""
+    """цепочка писателей на тикет n -> (каталог src с правкой, принятой оценщиком, или None; сколько писателей; ошибки).
+    Зерно звена k — seed + k − 1 (05.12, GR1: звено 2 после звена без правки получало тот же вход и то же зерно и
+    повторяло первую сессию ход в ход — 20 ходов из 20 у graph_1205_app_t01_w2)."""
     prev, errs = None, []
     for k in range(1, CHAIN + 1):
         tag = f"{a.name}_t{n:02d}_w{k}"                     # имя графа в теге: оценщик кладёт свои файлы по тегу сессии
         logp, diff, summ = f"{home}/logs/{tag}.jsonl", f"{home}/out/{tag}.diff", f"{home}/out/{tag}.summary.json"
+        seed = a.seed + k - 1                               # своё зерно у каждого звена цепочки
         for attempt in (1, 2):
             if not os.path.exists(summ):                    # сводка пишется последней: без неё сессия — заново
                 shutil.rmtree(f"{home}/work/{tag}", ignore_errors=True)
@@ -282,10 +295,10 @@ def writers(a, view, home, n, ticket_file, branch):
                 if prev:
                     cmd += ["--prev-diff", prev[0], "--prev-log", prev[1]]
                 cmd += ["--bench", SHORT[a.bench], "--view", view, "--full-view", view, "--ticket", ticket_file, "--tag", tag,
-                        "--home", home, "--seed", str(a.seed), "--stand", a.wstand, "--lint", f"{M}/editor/lint"]
+                        "--home", home, "--seed", str(seed), "--stand", a.wstand, "--lint", f"{M}/editor/lint"]
                 log(f"  писатель {tag} на {branch}: старт")
                 if a.dry_plumbing:
-                    fake_writer(a, view, home, tag, n, k)
+                    fake_writer(a, view, home, tag, n, k, seed)
                 else:
                     role(a, W, f"{M}/probes/1205/graph_writer.py", cmd, f"{home}/{tag}.out")
             why = end_reason(logp) if os.path.exists(summ) else None
@@ -355,7 +368,7 @@ def expand(a, tree, save, nid):
             continue
         name = f"{f['run']}#{f['index']}"
         if not f.get("ticket"):
-            cov = covered(f, tickets)
+            cov = covered(f, tickets, view)
             if cov is not None:
                 f["state"], f["covered_by"] = "covered", cov
                 log(f"{nid} находка {name} (событие {f['event']}): покрыта тикетом {cov:02d} — фильтратору не идёт")
@@ -489,6 +502,10 @@ def fake_measure(a, pre, view, seed):
     rows = [{"run": i, "ok": rng.random() < 0.5, "reason": "x"} for i in range(1, a.m + 1)]
     with open(f"{view}/logs/results.jsonl", "w") as f:
         f.write("".join(json.dumps(r) + "\n" for r in rows))
+    for r in rows:                                       # журнал в форме раннера: событие 1 — промпт, последнее — конец
+        with open(f"{view}/logs/run_{r['run']}.jsonl", "w") as f:
+            f.write(json.dumps({"n": 1, "event": "prompt", "messages": []}) + "\n"
+                    + json.dumps({"n": 2, "event": "bridge", "call": "end", "reason": "x"}) + "\n")
     json.dump({"ok": sum(r["ok"] for r in rows), "n": len(rows)}, open(f"{view}/summary.json", "w"))
 
 
@@ -511,7 +528,7 @@ def fake_filtrator(view, home, tag, finding_file, index):
     open(f"{home}/logs/x_{tag}.jsonl", "w").write(json.dumps({"type": "end", "reason": "finish", "reports": [rep]}) + "\n")
 
 
-def fake_writer(a, view, home, tag, n, k):
+def fake_writer(a, view, home, tag, n, k, seed):
     for d in ("logs", "out", f"work/{tag}"):
         os.makedirs(f"{home}/{d}", exist_ok=True)
     shutil.rmtree(f"{home}/work/{tag}")
