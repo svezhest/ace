@@ -32,7 +32,7 @@ def log_line(view):
     в README вида её нет — прежняя общая строка."""
     for l in open(os.path.join(view, "README.md")).read().split("\n"):
         if l.lstrip().startswith("- `run_N.jsonl` — "):
-            return "- `logs/run_N.jsonl` — " + l.lstrip()[len("- `run_N.jsonl` — "):]
+            return "- `logs/run_N.jsonl` — " + l.lstrip()[len("- `run_N.jsonl` — "):].replace("in `src/`", "in the harness's `src/`")   # src/ в этой копии нет
     return "- `logs/run_N.jsonl` — one run: a stream of events, one per line."
 
 README = """# Runs of an AI agent
