@@ -96,10 +96,10 @@ def end_of_log(ev):
 
 
 def alf_episode(bridge, ev, sent_replies, state, diverge):
-    """Задача ALF из записи: start отдаёт сообщения задачи из события 1 (поле env — их номера среди messages), send —
+    """Задача ALF из записи: start отдаёт сообщения задачи из события 1 (поле task_messages — их номера среди messages), send —
     сообщения, записанные после соответствующего вызова; not_shown — то, что харнесс в разговор не положил."""
     first = ev[0] if ev and ev[0]["event"] == "prompt" else {}
-    cur = {"messages": list(first.get("not_shown") or []), "shown": [first["messages"][i - 1] for i in first.get("env") or []]}
+    cur = {"messages": list(first.get("not_shown") or []), "shown": [first["messages"][i - 1] for i in first.get("task_messages") or []]}
     sends = [cur]
     for e in ev[1:]:
         if e["event"] == "bridge" and e["call"] == "send":
@@ -150,8 +150,8 @@ def app_episode(bridge, ev, sent_replies, state, diverge):
                     c = f["message"]["content"]
                     out = c[len(OUT_HEAD):-len(OUT_TAIL)] if c.startswith(OUT_HEAD) and c.endswith(OUT_TAIL) else c
                     break
-                if f["event"] == "bridge" or f["event"] == "model":
-                    break
+                if f["event"] == "model" or (f["event"] == "bridge" and f.get("call") != "start"):
+                    break               # повторный start между send и ответом среды — не граница шага
             execs.append({"code": e["sent"], "out": out})
     end_rec, by_task = end_of_log(ev)
 
@@ -204,10 +204,16 @@ def play(bench, src, log, at=None, cover=None, watch=None, past_prompt=False):
         k = state["call"]
         state["call"] += 1
         want = conv[:model_pos[k]] if k < len(model_pos) else conv
-        if past_prompt and k == 0 and [key(m) for m in messages] != [key(m) for m in want]:
+        # 06.12 (ревью): инструменты первого запроса — часть промпта (событие 1, поле tools); правка, меняющая
+        # только их, — тоже правка промпта
+        old_tools = (ev[0].get("tools") if ev and ev[0]["event"] == "prompt" else None) or []
+        same_tools = json.dumps(tools or [], sort_keys=True) == json.dumps(old_tools, sort_keys=True)
+        if past_prompt and k == 0 and ([key(m) for m in messages] != [key(m) for m in want] or not same_tools):
             # 13.11 (автор): то, что модель получает до шага 1, — промпт, его смотрит отдельный оценщик; дальше
             # сравниваем то, что идёт после него: n_new сообщений промпта теперь против n_old в логе
             trace["prompt"] = {"new_all": [dict(m) for m in messages], "old_all": want}   # копия: харнесс дописывает в этот список
+            if tools or old_tools:
+                trace["prompt"].update(new_tools=json.loads(json.dumps(tools or [])), old_tools=old_tools)
             state["pre"] = (len(messages), len(want))
         n_new, n_old = state["pre"]
         if k >= len(model_pos):
@@ -587,7 +593,7 @@ def report_diff(new, old, res, runs, detail):
         elif d["kind"] == "crash":
             head, body = "the harness crashes" + (f" at model call {d['call']}" if detail else ""), ": " + d["text"].strip()
         else:
-            head = "diverges at model call " + (str(d["call"]) + (f" (log line {d['line']})" if d.get("line") else "") if detail else "{calls}")
+            head = "diverges at model call " + (str(d["call"]) + (f" (event {d['line']})" if d.get("line") else "") if detail else "{calls}")
             head += f": {d['text']}"
             body = ""
             if detail or d["kind"] == "bridge":
@@ -627,7 +633,7 @@ def report_at(r, t, log, at, ok):
         return (f"{head}: the replay stops at model call {d['call']}, before model call {at}; see python3 tests/rerun.py {r}")
     j = pos[at - 1] if at <= len(pos) else len(conv)
     line = line_of[j] if j < len(line_of) else None
-    out = [f"{head}, before model call {at}" + (f" (log line {line})" if line else "") + ":",
+    out = [f"{head}, before model call {at}" + (f" (event {line})" if line else "") + ":",
            "  the log just before it:"] + [f"    {short(m)}" for m in conv[max(0, j - 2):j]]
     calls = t.get("at") or []
     out.append("  calls of the functions in src/harness.py and src/hooks.py, with the values they got and returned:"

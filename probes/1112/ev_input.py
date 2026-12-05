@@ -538,6 +538,11 @@ def _messages(ms):
     return "\n\n".join(out)
 
 
+def _tools(ts):
+    """Инструменты первого запроса — по строке на инструмент, как их печатает runs; нет инструментов — пусто."""
+    return "[tools]\n" + "\n".join(json.dumps(t, ensure_ascii=False) for t in ts) + "\n\n" if ts else ""
+
+
 def build_prompt(row, view, bench, obs):
     """Оценщик промпта (автор 13.11): задача (наблюдение), промпт до и после. Промпт — всё, что модель получает до
     шага 1, чем бы правка его ни меняла (файл промпта или код харнесса); показан на прогоне наблюдения (первый
@@ -559,8 +564,8 @@ def build_prompt_from(final, view, bench, obs, run=None):
     if not pr:
         return None
     return "\n\n".join([(obs.strip() if obs.lstrip().startswith("## ") else "## Observation\n" + obs.strip()),
-                        f"## What the model gets before its first step in run {run}, before the edit\n" + _messages(pr["old_all"]),
-                        f"## What the model gets before its first step in run {run}, after the edit\n" + _messages(pr["new_all"])])
+                        f"## What the model gets before its first step in run {run}, before the edit\n" + _tools(pr.get("old_tools")) + _messages(pr["old_all"]),
+                        f"## What the model gets before its first step in run {run}, after the edit\n" + _tools(pr.get("new_tools")) + _messages(pr["new_all"])])
 
 
 def build(row, rows, view, bench, obs, work, full_steps=False, shuffle=None, blocks=False, earlier=False, brief=False, win=None, sparse=None, v2=False, logic_only=False):

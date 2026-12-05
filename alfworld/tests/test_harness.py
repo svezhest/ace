@@ -224,7 +224,7 @@ def test_events_cover_the_conversation():
     ev = events(msgs, rec, ep.end, SRC, len(llm.requests[0]), llm.tools)
     assert [e["n"] for e in ev] == list(range(1, len(ev) + 1)) and all(list(e)[0] == "n" for e in ev)
     # event 1 is the prompt: the first request as it was; the task's system prompt == src/starting_prompt.md, so nothing is hidden
-    assert ev[0] == {"n": 1, "event": "prompt", "messages": msgs[:2], "tools": harness.TOOLS, "env": [2]}
+    assert ev[0] == {"n": 1, "event": "prompt", "messages": msgs[:2], "tools": harness.TOOLS, "task_messages": [2]}
     assert [m["role"] for m in ev[0]["messages"]] == ["system", "user"] and ev[1]["event"] == "model"
     assert not any(k in e for e in ev for k in ("turn", "step")) and not any("call" in e for e in ev if e["event"] == "model")
     sends = [e for e in ev if e.get("call") == "send"]
@@ -291,3 +291,18 @@ def test_close_cancels_an_unfinished_task():
     rec.bench.close()
     assert not ep.finished and rec.bench.final.status == "cancelled"
     assert not [t for t in threading.enumerate() if not t.daemon and t is not threading.main_thread()]
+
+
+def test_a_second_start_is_its_own_bridge_event():
+    """06.12 (ревью): повторный start правленым харнессом — событие моста start перед следующим ответом; раньше events падал."""
+    task = [{"role": "system", "content": "the task's own"}, {"role": "user", "content": "the room"}]
+    a1 = {"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function", "function": {"name": "take_action", "arguments": "{}"}}]}
+    t1 = {"role": "tool", "tool_call_id": "1", "content": "ok"}
+    msgs = [{"role": "system", "content": "from src"}, task[1], a1, t1]
+    rec = types.SimpleNamespace(calls=[{"call": "start", "messages": task, "status": "running"},
+                                       {"call": "start", "messages": task, "status": "running"},
+                                       {"call": "send", "reply": a1, "messages": [t1], "status": "running"}])
+    ev = events(msgs, rec, {"reason": "finished"}, SRC, 2)
+    assert [(e["n"], e["event"], e.get("call")) for e in ev] == [
+        (1, "prompt", None), (2, "bridge", "start"), (3, "model", None), (4, "bridge", "send"), (5, "env", None), (6, "bridge", "end")]
+    assert ev[0]["task_messages"] == [2] and ev[0]["not_shown"] == [task[0]] and ev[1]["not_shown"] == [task[0]]

@@ -77,13 +77,22 @@ def events(messages, rec, end, src, n_first, tools=None):
     if calls and calls[0]["call"] == "start":
         h = hidden(calls.pop(0))
         # the system message is the harness's (built from src/starting_prompt.md), also when its text equals the task's own
-        first["env"] = [i for i, m in enumerate(first["messages"], 1) if m["role"] != "system" and _key(m) in env_keys]
+        first["task_messages"] = [i for i, m in enumerate(first["messages"], 1)
+                                  if m["role"] != "system" and _key(m) in env_keys]
         if h:
             first["not_shown"] = h
     ev = [first]
+
+    def starts():
+        """A call of start after the first one: its own bridge event, before the reply that follows it."""
+        while calls and calls[0]["call"] == "start":
+            h = hidden(calls.pop(0))
+            ev.append({"event": "bridge", "call": "start", **({"not_shown": h} if h else {})})
+
     for m in messages[n_first:]:
         k = _key(m)
         if m["role"] == "assistant":
+            starts()
             ev.append({"event": "model", "message": m})
             if calls and _key(calls[0]["reply"]) == k:
                 h = hidden(calls.pop(0))
@@ -94,5 +103,6 @@ def events(messages, rec, end, src, n_first, tools=None):
             ev.append({"event": "harness", "from": md[m["content"]], "message": m})
         else:
             ev.append({"event": "harness", "message": m})
+    starts()
     ev.append({"event": "bridge", "call": "end", **(end or {"reason": "stopped"})})
     return numbered(ev, messages)

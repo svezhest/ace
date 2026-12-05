@@ -32,7 +32,7 @@ Failed runs. 4 of them now go differently:
 - run 7 (model call 30). The same as run 6.
 - run 2. Goes exactly as in the log.
 $ python3 tests/rerun.py 3
-run 3 (failed): diverges at model call 17 (log line 52): what the model sees differs from the log
+run 3 (failed): diverges at model call 17 (event 52): what the model sees differs from the log
   - assistant: The foo is next to the bar, I will take the foo. | act: take foo
   + user: foobar
   hook on_observation at model call 17: {"message": "foobar"} (was None)
@@ -60,9 +60,10 @@ $ runs 6 --from 40 --to 42
 41 env tool | a.csv⏎b.csv⏎c.csv⏎d.csv⏎e.csv⏎f.csv⏎g.csv⏎h.csv⏎i.csv⏎j.csv⏎k.csv⏎l.csv⏎m.csv⏎n.csv… (+3911 chars)
 42 harness user | You have 5 steps left.
 ```
-  The prompt is event 1; each of its messages is a line with this number:
+  The prompt is event 1; the tools given to the model and each of its messages are lines with this number:
 ```
 $ runs 6 --to 2
+1 prompt tools | {"type": "function", "function": {"name": "run_tool", "description": "Run one of… (+162 chars)
 1 prompt system | You work with the files in /data. Use the tool run_tool.
 1 prompt user | How many csv files are there?
 2 model assistant | I will list the files.⏎tool call run_tool: {"name": "ls", "args": {"path": "/data"}}
@@ -92,7 +93,7 @@ def runs_py():
 RERUN_AT_README = """`python3 tests/rerun.py N --at K` replays run N on the current `src/` up to model call K and shows, for the step just before it, the lines of the log and every call of a function in `src/harness.py` and `src/hooks.py`, with the values it got and returned: the values the harness really has at that point of the run. An example, from the same other agent:
 ```
 $ python3 tests/rerun.py 3 --at 17
-run 3 (failed), before model call 17 (log line 52):
+run 3 (failed), before model call 17 (event 52):
   the log just before it:
     assistant: I will look in the box. | act: open box
     tool: The box is open. In it you see a foo and a bar.

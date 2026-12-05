@@ -72,24 +72,28 @@ def events(messages, rec, end, src, n_first):
     A call of start after the first one is its own bridge event (start), at its place in time."""
     md = {p.read_text(): f"src/{p.name}" for p in sorted(Path(src).glob("*.md"))}
     template = (Path(src) / "starting_prompt.md").read_text()
-    starts = [c for c in rec.calls if c["call"] == "start"]
-    sends = [c for c in rec.calls if c["call"] == "send"]
+    calls = list(rec.calls)
 
     def filled(c):
         s = slots_of(c["text"], c["out"]) if c["text"] == template.lstrip() else None
         return {"template": "src/starting_prompt.md", "slots": s} if s is not None else {"text": c["text"]}
 
     ev, model_n, pending = [{"event": "prompt", "messages": messages[:n_first]}], 0, None
-    if starts:
-        ev[0].update(filled(starts.pop(0)))
+    first = next((c for c in calls if c["call"] == "start"), None)
+    if first is not None:
+        calls.remove(first)
+        ev[0].update(filled(first))
 
     def bridge():
+        """The calls made by now, in the order they were made."""
         nonlocal pending
-        while starts and starts[0]["after_model"] <= model_n:
-            ev.append({"event": "bridge", "call": "start", **filled(starts.pop(0))})
-        while sends and sends[0]["after_model"] <= model_n:
-            pending = sends.pop(0)
-            ev.append({"event": "bridge", "call": "send", "sent": pending["code"]})
+        while calls and calls[0]["after_model"] <= model_n:
+            c = calls.pop(0)
+            if c["call"] == "start":
+                ev.append({"event": "bridge", "call": "start", **filled(c)})
+            else:
+                pending = c
+                ev.append({"event": "bridge", "call": "send", "sent": c["code"]})
 
     bridge()
     for m in messages[n_first:]:

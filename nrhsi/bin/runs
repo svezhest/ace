@@ -391,6 +391,12 @@ def do_show(logs, sel, o, F, direct):
     for ri, r in enumerate(sel):
         evs, total, has_prompt = events(logs, r["run"])
         bs = blocks(select(evs, total, o))
+        if direct and used and bs and used + sum(len(x) + 1 for x in fmt_block(r["run"], bs[0], F, many)) > PAGE:
+            hint(F, *last)          # первое событие следующего прогона не помещается: прогон не начат
+            left = " ".join(str(x["run"]) for x in sel[ri:])
+            opts = " ".join(f"{a} {b}" for a, b in o.items())
+            print(f"[runs not shown yet: {left}; next: runs {left}{' ' + opts if opts else ''}]")
+            return
         if direct:
             print(f"[run {r['run']}: {outcome(r)}, {total} events" + ("; event 1 is the prompt" if has_prompt else "") + "]")
         for k, b in enumerate(bs):
@@ -398,16 +404,21 @@ def do_show(logs, sel, o, F, direct):
             ls = fmt_block(r["run"], b, F, many)
             size = sum(len(x) + 1 for x in ls)
             if direct and used + size > PAGE:
-                if not used:        # одно событие длиннее страницы
+                after = (f"; the events after it: runs {r['run']} --from {bs[k + 1][0][0]}{' ' + rest if rest else ''}"
+                         if k + 1 < len(bs) else "")
+                if not used and len(ls[0]) + 1 > PAGE:      # одна строка длиннее страницы (json: событие — строка лога)
+                    print(ls[0][:PAGE])
+                    print(f"[event {n} of run {r['run']}: one line of {len(ls[0])} characters, the first {PAGE} are shown"
+                          + (f"; the event in parts: runs {r['run']} --from {n} --to {n} --format full" if F == "json" else "")
+                          + after + "]")
+                elif not used:      # одно событие длиннее страницы
                     k2 = 1
                     while sum(len(x) + 1 for x in ls[:k2 + 1]) < PAGE:
                         k2 += 1
                     print("\n".join(ls[:k2]))
                     print(f"[event {n} of run {r['run']}: lines 1-{k2} of {len(ls)} are shown; the rest: runs {r['run']} "
                           f"--from {n} --to {n} --format {F} | sed -n '{k2 + 1},{len(ls)}p'" +
-                          ("; a shorter view: --format medium" if F == "full" else "") +
-                          (f"; the events after it: runs {r['run']} --from {bs[k + 1][0][0]}{' ' + rest if rest else ''}"
-                           if k + 1 < len(bs) else "") + "]")
+                          ("; a shorter view: --format medium" if F == "full" else "") + after + "]")
                 else:
                     hint(F, *last)
                     left = [str(x["run"]) for x in sel[ri + 1:]]

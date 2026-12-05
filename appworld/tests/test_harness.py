@@ -303,3 +303,20 @@ def test_events_of_an_episode(tmp):
     assert [x["call"] for x in e if x["event"] == "bridge"] == ["send"] * 3 + ["end"]
     assert [x["sent"] for x in e if x.get("call") == "send"] == rec.codes()
     assert not any(k in x for x in e for k in ("turn", "step", "code")) and not any("call" in x for x in e if x["event"] == "model")
+
+
+def test_bridge_calls_keep_the_order_they_were_made():
+    """06.12 (ревью): повторный start после шага стоит в журнале после send этого шага — по времени."""
+    import types
+    template = (SRC / "starting_prompt.md").read_text().lstrip()
+    a1 = {"role": "assistant", "content": "```python\nprint(1)\n```"}
+    o1 = {"role": "user", "content": "Output:\n```\n1\n```\n\n"}
+    msgs = [{"role": "user", "content": "the prompt"}, a1, o1]
+    rec = types.SimpleNamespace(calls=[{"call": "start", "text": "other text", "out": "the prompt", "after_model": 0},
+                                       {"call": "send", "code": "print(1)", "out": "1\n", "after_model": 1},
+                                       {"call": "start", "text": "again", "out": "again", "after_model": 1}])
+    assert template != "other text"
+    e = events(msgs, rec, {"reason": "finished"}, SRC, 1)
+    assert [(x["n"], x["event"], x.get("call")) for x in e] == [
+        (1, "prompt", None), (2, "model", None), (3, "bridge", "send"), (4, "bridge", "start"), (5, "env", None), (6, "bridge", "end")]
+    assert e[0]["text"] == "other text" and e[3]["text"] == "again" and e[2]["sent"] == "print(1)"

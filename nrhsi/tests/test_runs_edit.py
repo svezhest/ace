@@ -31,7 +31,7 @@ def log_run1():
     return numbered([
         {"event": "prompt", "messages": [{"role": "system", "content": "You are an agent.\nBe brief."},
                                          {"role": "user", "content": "Your task is to: find the \"box\"."}],
-         "tools": [TOOL], "env": [2]},
+         "tools": [TOOL], "task_messages": [2]},
         {"event": "model", "message": {"role": "assistant", "content": "Let me look.", "reasoning": "The box may be on the table.\nI look first.",
                                        "tool_calls": [{"function": {"name": "act", "arguments": "{\"action\": \"look\"}"}}]}},
         {"event": "bridge", "call": "send"},
@@ -86,7 +86,7 @@ class RunsProgram(unittest.TestCase):
     def test_prompt_is_one_event_in_parts(self):
         """Промпт — событие 1: поля записи, инструменты, затем каждое сообщение — под одним номером."""
         rc, out, _ = self.run_("1", "--to", "1")
-        self.assertEqual(out, "==> 1 prompt <==\nenv: [2]\n\n"
+        self.assertEqual(out, "==> 1 prompt <==\ntask_messages: [2]\n\n"
                               "==> 1 prompt, tools <==\n" + json.dumps(TOOL) + "\n\n"
                               "==> 1 prompt, message 1 of 2: system <==\nYou are an agent.\nBe brief.\n\n"
                               "==> 1 prompt, message 2 of 2: user <==\nYour task is to: find the \"box\".\n\n")
@@ -123,7 +123,7 @@ class RunsProgram(unittest.TestCase):
         rc, out, _ = self.run_("1", direct=True)
         ls = out.splitlines()
         self.assertEqual(ls[0], "[run 1: failed: step limit, 7 events; event 1 is the prompt]")
-        self.assertEqual(ls[1:5], ["1 prompt | env: [2]", "1 prompt tools | " + json.dumps(TOOL),
+        self.assertEqual(ls[1:5], ["1 prompt | task_messages: [2]", "1 prompt tools | " + json.dumps(TOOL),
                                    "1 prompt system | You are an agent.⏎Be brief.", '1 prompt user | Your task is to: find the "box".'])
         self.assertEqual(ls[5], "2 think | The box may be on the table.⏎I look first.")
         self.assertEqual(ls[6], '2 model assistant | Let me look.⏎tool call act: {"action": "look"}')
@@ -240,6 +240,37 @@ class RunsProgram(unittest.TestCase):
         rc, out, _ = self.run_("2", direct=True)                    # по строке на сообщение: 60 строк по 80 знаков — влезает
         self.assertEqual(len(out.splitlines()), 1 + 60 + 2 + 1)
 
+    def test_json_line_longer_than_page(self):
+        """06.12 (ревью): в json событие — одна строка лога; длиннее страницы — показано начало и путь к событию по частям."""
+        d = os.path.join(self.d, "logs")
+        recs = numbered([{"event": "prompt", "messages": [{"role": "user", "content": "p" * 9000}]},
+                         {"event": "model", "message": {"role": "assistant", "content": "a"}},
+                         {"event": "bridge", "call": "end", "reason": "finished"}])
+        open(os.path.join(d, "run_2.jsonl"), "w").write("".join(json.dumps(r) + "\n" for r in recs))
+        rc, out, _ = self.run_("2", "--format", "json", direct=True)
+        ls = out.splitlines()
+        self.assertLess(len(out), 8000)
+        self.assertEqual(len(ls), 3)
+        self.assertTrue(json.dumps(recs[0]).startswith(ls[1]) and len(ls[1]) == 7600, len(ls[1]))
+        self.assertEqual(ls[2], f"[event 1 of run 2: one line of {len(json.dumps(recs[0]))} characters, the first 7600 are shown; "
+                                "the event in parts: runs 2 --from 1 --to 1 --format full; the events after it: runs 2 --from 2 "
+                                "--format json]")
+
+    def test_next_run_that_does_not_fit_is_not_started(self):
+        """06.12 (ревью): первое событие следующего прогона не влезло — его шапки нет, подсказка зовёт с него же."""
+        d = os.path.join(self.d, "logs")
+        for n in (2, 3):
+            recs = numbered([{"event": "prompt", "messages": [{"role": "user", "content": "\n".join(f"line {i} " + "p" * 50 for i in range(70))}]},
+                             {"event": "model", "message": {"role": "assistant", "content": "a"}},
+                             {"event": "bridge", "call": "end", "reason": "finished"}])
+            open(os.path.join(d, f"run_{n}.jsonl"), "w").write("".join(json.dumps(r) + "\n" for r in recs))
+        open(os.path.join(d, "results.jsonl"), "a").write('{"run": 2, "ok": true, "reason": "success"}\n{"run": 3, "ok": true, "reason": "success"}\n')
+        rc, out, _ = self.run_("2", "3", "--to", "2", "--format", "full", direct=True)
+        ls = out.splitlines()
+        self.assertLess(len(out), 8000)
+        self.assertEqual([l for l in ls if l.startswith("[run ")], ["[run 2: ok, 3 events; event 1 is the prompt]"])
+        self.assertEqual(ls[-1], "[runs not shown yet: 3; next: runs 3 --to 2 --format full]")
+
 
 @unittest.skipUnless(shutil.which("sandbox-exec") and os.path.exists(C.PY_LINK), "нужны sandbox-exec и cfg.PY_LINK")
 class RunsInSandbox(unittest.TestCase):
@@ -266,10 +297,10 @@ class RunsInSandbox(unittest.TestCase):
 
     def test_direct_and_pipe(self):
         direct = self.out("runs 1")
-        self.assertTrue(direct.startswith("[run 1: failed: step limit, 7 events; event 1 is the prompt]\n1 prompt | env: [2]\n"), direct)
+        self.assertTrue(direct.startswith("[run 1: failed: step limit, 7 events; event 1 is the prompt]\n1 prompt | task_messages: [2]\n"), direct)
         self.assertIn("[one line per event;", direct)
         piped = self.out("runs 1 | head -2")
-        self.assertEqual(piped, "==> 1 prompt <==\nenv: [2]\n")
+        self.assertEqual(piped, "==> 1 prompt <==\ntask_messages: [2]\n")
         self.assertEqual(self.out("runs 1 | wc -l").strip(), str(len(self.out("runs 1 --format full | cat").splitlines())))
         self.assertEqual(self.out("cd src; runs 1 --from -1"), self.out("runs 1 --from -1"))
         self.assertEqual(self.out("X=$(runs 1 --from 3 --to 3); echo \"$X\""), "==> 3 bridge <==\nsend\n")

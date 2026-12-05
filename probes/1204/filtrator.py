@@ -42,9 +42,10 @@ $ runs 6 --from 40 --to 42
 41 env tool | a.csv⏎b.csv⏎c.csv⏎d.csv⏎e.csv⏎f.csv⏎g.csv⏎h.csv⏎i.csv⏎j.csv⏎k.csv⏎l.csv⏎m.csv⏎n.csv… (+3911 chars)
 42 harness user | You have 5 steps left.
 ```
-  The prompt is event 1; each of its messages is a line with this number:
+  The prompt is event 1; the tools given to the model and each of its messages are lines with this number:
 ```
 $ runs 6 --to 2
+1 prompt tools | {"type": "function", "function": {"name": "run_tool", "description": "Run one of… (+162 chars)
 1 prompt system | You work with the files in /data. Use the tool run_tool.
 1 prompt user | How many csv files are there?
 2 model assistant | I will list the files.⏎tool call run_tool: {"name": "ls", "args": {"path": "/data"}}
