@@ -1,163 +1,563 @@
-"""Цикл NRHSI: замер узла -> исследование провалов -> правки (пул детей узла) -> замер ребёнка -> выбор узла.
+"""Граф v3 (docs/tree-v3.md; собран 05.12 по решениям автора 02–05.12). Прежний граф (v1, выбор узла по скору) — в
+истории git до этого коммита; пробный первый уровень v3 — probes/1203/tree3.py.
 
-  python -m nrhsi.tree alfworld --out runs/tree1 --m 40 --k 5 --s 3 --children 10
+Оркестратор поверх ролей, каждая роль — отдельный процесс из своей рабочей копии:
+  драфтер, фильтратор — probes/1204/drafter_multi2.py, filtrator.py из ~/Projects/nrhsi-probes/1204-DF-drafter-filter;
+  писатель с оценщиком — probes/1205/graph_writer.py из ~/Projects/nrhsi-writer (ветка writer);
+  слияние — probes/1205/graph_merge.py оттуда же; замер — раннер бенча в этом репозитории.
 
-Узел — вид: README.md, src/ и логи замера на M свежих случайных задачах train (logs/run_N.jsonl, logs/results.jsonl;
-раннер бенча <bench>/runner/run.py --out). Корень — стартовый харнесс (tools/make_start.py). Пул узла — S кандидатов:
-S сессий исследователя (nrhsi.researcher, политика final) по K провалам, каждая -> редактор (nrhsi.editor, плечо obs)
--> правленая копия src/. Вариант ревьювера и редактора на сессию — случайный из REVIEWERS / EDITORS, с коммитом
-метода, входом и выходом пишется в node.sessions; ребёнок помнит сессию в from. Каждый раз развивается узел, у которого есть что взять: неисследованный
-или с непустым пулом: из --top лучших по softmax(доля ok / --temp). Плохой ребёнок не сдвигает родителя: следующим берётся другой кандидат из пула того же узла.
-Состояние — OUT/tree.json, запуск возобновляем. Роли и замер — отдельные процессы (у ролей настройки модульные).
+Репозиторий графа OUT/repo (под git только src/): ветка develop — корень круга; тикет NN — ветка feature/ticket-NN от
+ветки узла-родителя (develop или feature/ticket-PP), писатель начинает на ней, пока она пуста; правку с Ok оценщика
+граф коммитит сам (сообщение — текст тикета) — это узел-ребёнок.
 
-OUT/<узел>/ — вид узла и прогон раннера; OUT/<узел>.research/<j>/ — logs/, views/ сессии исследователя;
-OUT/<узел>.edit/<j>/ — logs/, out/, work/<tag>/ (README.md + src/ — кандидат) сессии редактора.
-"""
-import argparse
-import glob
-import json
-import os
-import shutil
-import math
-import random
-import subprocess
-import sys
+Раскрытие узла (узел замерен):
+  до 3 драфтеров, каждому — один случайный проваленный прогон -> находки (прогон, событие, описание);
+  находки в случайном порядке по одной: находка, чьи прогон и событие уже названы в тикете узла, пропускается
+  (покрытие вместо группировки); иначе фильтратор -> тикет {description, runs: [{run, steps, explanation}]} или отказ;
+  тикет -> цепочка писателей до 3 -> Ok -> ребёнок; два Ok — раскрытие узла закончено (остальные находки не идут
+  никуда); ноль Ok — граф останавливается: смотреть (остальные узлы того же уровня перед остановкой раскрываются).
+Круг: уровень, где узлов меньше 4, меряется и раскрывается целиком; уровень с >= 4 узлами не меряется: 4 узла (по
+одному от каждого родителя, остальные случайно) сливаются в develop — первая ветка как есть, три следующие — git merge
+и сессия 9B (она видит develop и эти 4 ветки); остальные ветки выбрасываются. Слитый develop меряется — корень
+следующего круга. Перед каждым замером — очистка комментариев и докстрингов (коммит на ветке узла).
+Скор внутри круга ни на что не влияет.
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "tools"))
-import make_start  # noqa: E402
-sys.path.insert(0, ROOT)
-from nrhsi import plain  # noqa: E402
+  python3 nrhsi/tree.py appworld --out runs/graph_1205_app [--m 40] [--cycles N] [--dry-plumbing]
+Состояние — OUT/tree.json; журнал — stdout. Возобновление: законченные сессии (строка end) не повторяются.
+OUT/STOP — новая сессия не стартует, граф выходит на ближайшей границе."""
+import argparse, glob, json, os, random, shutil, subprocess, sys, time
 
-SHORT = {"alfworld": "alf", "appworld": "app"}   # имя бенча у редактора
-# варианты ролей: на каждую сессию — случайный, записывается в tree.json (потом прогоны разбираются по вариантам)
-REVIEWERS = {"b5": [], "b10": ["--set", "BOUNCE_AFTER=10"], "free": ["--set", 'BOUNCE_CHARGE="repeat"'],
-             "nob": ["--set", "BOUNCE_AFTER=null"]}
-EDITORS = {"obs": []}   # 10.11: вариант pred (--predict) убран вместе с флагом, docs/REMOVED-1110.md
+M = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+W = "/Users/user/Projects/nrhsi-writer"
+D = "/Users/user/Projects/nrhsi-probes/1204-DF-drafter-filter"
+sys.path.insert(0, M)
+sys.path.insert(0, f"{M}/tools")
+from nrhsi import plain          # noqa: E402
+import make_start                # noqa: E402
+
+SHORT = {"alfworld": "alf", "appworld": "app"}
+DRAFTERS = 3      # автор 04.12: «пусть ~3 драфтера берут по одной задаче»
+CHAIN = 3         # цепочка писателей на тикет (CH1)
+OKS = 2           # автор 05.12: «запускаем тикеты по очереди писателям пока не наберем 2 ок»
+WIDTH = 4         # узлов в слияние
+STRIP_MSG = "Comments and docstrings removed; the behaviour is the same"     # тот же текст — в probes/1205/graph_merge.py
+GIT = ["git", "-c", "user.name=colleague", "-c", "user.email=colleague@example.org", "-c", "commit.gpgsign=false"]
+GENV = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 
 
-def measure(a, view, out, seed):
-    """Замер src/ вида view: M случайных задач train -> доля ok; out — вид узла (README.md, src/, logs/)."""
-    if not os.path.exists(f"{out}/summary.json"):
-        shutil.rmtree(out, ignore_errors=True)           # оборванный замер -> заново (раннер не пишет в существующий)
-        left = plain.strip_dir(f"{view}/src")            # 6.11, автор: узел без комментариев и докстрингов (поведение то же)
+class Stop(Exception):
+    pass
+
+
+def log(msg):
+    print(f"{time.strftime('%d.%m %H:%M:%S')} {msg}", flush=True)
+
+
+def g(repo, *a, inp=None, ok=True):
+    p = subprocess.run(GIT + list(a), cwd=repo, env=GENV, input=inp, text=True, capture_output=True)
+    if p.returncode and ok:
+        raise RuntimeError(f"git {' '.join(a)}: {p.stderr.strip()[:500]}")
+    return p.stdout
+
+
+def check_stop(a):
+    if os.path.exists(f"{a.out}/STOP"):
+        raise Stop("файл STOP")
+
+
+# ---------- репозиторий графа
+
+def repo_init(a):
+    r = f"{a.out}/repo"
+    if os.path.isdir(f"{r}/.git"):
+        return r
+    start = f"{a.out}/start"
+    if not os.path.isdir(start):
+        make_start.make_view(a.bench, start)
+    shutil.rmtree(r, ignore_errors=True)
+    os.makedirs(r)
+    shutil.copytree(f"{start}/src", f"{r}/src", ignore=shutil.ignore_patterns("__pycache__"))
+    g(r, "init", "-q", "-b", "develop")
+    with open(f"{r}/.git/info/exclude", "a") as f:
+        f.write("__pycache__/\n")
+    g(r, "add", "-A")
+    g(r, "commit", "-q", "-m", "The harness as it was")
+    return r
+
+
+def put_src(repo, branch, src):
+    """ветка branch репозитория графа <- каталог src (файлы целиком); -> есть ли отличия от вершины (до коммита)."""
+    g(repo, "checkout", "-q", "-f", branch)
+    shutil.rmtree(f"{repo}/src")
+    shutil.copytree(src, f"{repo}/src", ignore=shutil.ignore_patterns("__pycache__"))
+    g(repo, "add", "-A")
+    return bool(g(repo, "status", "--porcelain").strip())
+
+
+def export_src(repo, rev, dest):
+    """src/ коммита или ветки -> dest/src."""
+    shutil.rmtree(dest, ignore_errors=True)
+    os.makedirs(dest)
+    tar = subprocess.run(GIT + ["archive", rev, "src"], cwd=repo, env=GENV, capture_output=True, check=True).stdout
+    subprocess.run(["tar", "-x", "-C", dest], input=tar, check=True)
+
+
+def same_src(a_dir, b_dir):
+    p = subprocess.run(["diff", "-r", "-q", "-x", "__pycache__", a_dir, b_dir], capture_output=True, text=True)
+    return p.returncode == 0, p.stdout.strip()
+
+
+# ---------- замер узла
+
+def measure(a, tree, save, nid):
+    """Очистка комментариев и докстрингов (коммит на ветке узла), замер M задач -> вид узла OUT/nodes/<nid>."""
+    node = tree["nodes"][nid]
+    view, pre = f"{a.out}/nodes/{nid}", f"{a.out}/nodes/{nid}.pre"
+    repo = f"{a.out}/repo"
+    if not os.path.exists(f"{view}/summary.json"):
+        check_stop(a)
+        export_src(repo, node["branch"], pre)
+        left = plain.strip_dir(f"{pre}/src")
         if left:
-            print(json.dumps({"plain_left": left, "view": view}), flush=True)
-        subprocess.run([a.bench_py, f"{ROOT}/{a.bench}/runner/run.py", "--view", view, "--out", out,
-                        "--tag", os.path.basename(out), "--split", "train", "--n", str(a.m), "--seed", str(seed),
-                        "--workers", str(a.workers), "--stand", a.stand, "--no-publish"], check=True)
-        with open(f"{out}/README.md", "w") as f:        # 6.11: минимальный README (структура и формат логов)
+            log(f"{nid}: очистка комментариев — не тронуты: {left}")
+        if put_src(repo, node["branch"], f"{pre}/src"):
+            g(repo, "commit", "-q", "-m", STRIP_MSG)
+            log(f"{nid}: комментарии и докстринги убраны — коммит на {node['branch']}")
+        node["commit"] = g(repo, "rev-parse", "HEAD").strip()
+        save()
+        shutil.copy(f"{a.out}/start/README.md", f"{pre}/README.md")
+        shutil.rmtree(view, ignore_errors=True)           # оборванный замер — заново (раннер не пишет в существующий)
+        seed = a.seed * 100_000 + node["n"]               # свежие задачи на каждый замер
+        log(f"{nid}: замер M={a.m}, seed {seed}")
+        if a.dry_plumbing:
+            fake_measure(a, pre, view, seed)
+        else:
+            with open(f"{a.out}/nodes/{nid}.measure.out", "w") as out:
+                subprocess.run([f"{M}/{a.bench}/.venv/bin/python", f"{M}/{a.bench}/runner/run.py", "--view", pre, "--out", view,
+                                "--tag", f"{a.name}_{nid}", "--split", "train", "--n", str(a.m),
+                                "--seed", str(seed), "--workers", str(a.workers), "--stand", a.stand, "--no-publish"],
+                               stdout=out, stderr=subprocess.STDOUT, check=True)
+        with open(f"{view}/README.md", "w") as f:        # минимальный README: структура и формат логов
             f.write(plain.README[SHORT[a.bench]])
-    s = json.load(open(f"{out}/summary.json"))
-    return s["ok"] / s["n"]
+    s = json.load(open(f"{view}/summary.json"))
+    export_src(repo, node["commit"], pre + ".check")
+    same, diff = same_src(f"{view}/src", f"{pre}.check/src")
+    shutil.rmtree(pre + ".check")
+    if not same:
+        raise RuntimeError(f"{nid}: src/ вида узла не совпадает с коммитом узла {node['commit'][:8]}: {diff[:300]}")
+    node["score"], node["ok"], node["m"] = s["ok"] / s["n"], s["ok"], s["n"]
+    save()
+    log(f"{nid}: скор {s['ok']}/{s['n']}")
+    return view
 
 
-def role(*args):
-    subprocess.run([sys.executable, "-m", *args], cwd=ROOT, check=True)
+# ---------- роли
+
+def session_done(logp):
+    return os.path.exists(logp) and '"type": "end"' in open(logp).read()
 
 
-def research(a, node, home, tag, seed, var):
-    """Сессия исследователя по K провалам узла -> принятые report."""
-    for p in glob.glob(f"{home}/logs/*_{tag}.jsonl"):     # оборванная сессия (нет строки end) -> заново
-        if '"type": "end"' not in open(p).read():
-            os.remove(p)
-    if not glob.glob(f"{home}/logs/*_{tag}.jsonl"):
-        role("nrhsi.researcher", "--home", home, "--view", node, "--k", str(a.k), "--seed", str(seed),
-             "--policy", "final", "--stand", a.stand, "--tag", tag, *REVIEWERS[var])
-    log, = glob.glob(f"{home}/logs/*_{tag}.jsonl")
-    end = [json.loads(x) for x in open(log) if '"type": "end"' in x][-1]
-    return end["reports"]
+def role(a, cwd, script, args, outp):
+    check_stop(a)
+    os.makedirs(os.path.dirname(outp), exist_ok=True)
+    with open(outp, "w") as out:
+        return subprocess.run([sys.executable, script, *args], cwd=cwd, stdout=out, stderr=subprocess.STDOUT).returncode
 
 
-def edit(a, node, rhome, home, tag, seed, var):
-    """Сессия редактора по report сессии tag -> (вид кандидата: README.md + src/, число применённых правок)."""
-    summ = f"{home}/out/{tag}.summary.json"
-    if not os.path.exists(summ):
-        role("nrhsi.editor", "--home", home, "--rlogs", f"{rhome}/logs", "--bench", SHORT[a.bench], "--view", node,
-             "--input", tag, "--seed", str(seed), "--stand", a.stand, "--tag", tag,
-             *(["--lint", a.lint] if a.lint else []), *EDITORS[var])
-    s = json.load(open(summ))
-    return f"{home}/work/{tag}", s["editor"]["stats"]["edits_applied"]
+def drafter(a, view, home, tag, run, seed):
+    """-> (находки [{event, description}], причина конца) или (None, None): сессия не дала файла находок — ошибка компонента."""
+    outp = f"{home}/out/{tag}.findings.json"
+    if not (session_done(f"{home}/logs/{tag}.jsonl") and os.path.exists(outp)):
+        if a.dry_plumbing:
+            fake_drafter(view, home, tag, run)
+        else:
+            role(a, D, f"{M}/probes/1204/drafter_multi2.py", ["--view", view, "--run", str(run), "--tag", tag, "--home", home,
+                                                               "--seed", str(seed), "--stand", a.dstand], f"{home}/{tag}.out")
+    if not os.path.exists(outp):
+        return None, None
+    d = json.load(open(outp))
+    return d["findings"], d.get("reason")
 
+
+def filtrator(a, view, home, tag, finding_file, index, seed):
+    """-> ("ticket", {description, runs}) | ("reject", текст) | ("error", причина)."""
+    def end():
+        for p in glob.glob(f"{home}/logs/*_{tag}.jsonl"):
+            ends = [json.loads(x) for x in open(p) if '"type": "end"' in x]
+            if ends:
+                return ends[-1]
+            os.remove(p)                                   # оборванная сессия — заново
+        return None
+    e = end()
+    if e is None:
+        if a.dry_plumbing:
+            fake_filtrator(view, home, tag, finding_file, index)
+        else:
+            role(a, D, f"{M}/probes/1204/filtrator.py", ["--view", view, "--finding", finding_file, "--index", str(index),
+                                                          "--tag", tag, "--home", home, "--seed", str(seed),
+                                                          "--stand", a.fstand], f"{home}/{tag}.out")
+        e = end()
+    if e is None:
+        return "error", "нет записи end в логе фильтратора"
+    reps = e.get("reports") or []
+    if not reps:
+        return "error", f"фильтратор кончил без тикета и без отказа ({e.get('reason')})"
+    r = reps[-1]                                           # последний report заменяет прежние
+    if "reject" in r:
+        return "reject", r["reject"]
+    try:
+        t = {"description": r["description"].strip(),
+             "runs": [{"run": int(x["run"]), "steps": [int(s) for s in x["steps"]], "explanation": x["explanation"].strip()}
+                      for x in r["runs"]]}
+        assert t["description"] and t["runs"] and all(x["steps"] and x["explanation"] for x in t["runs"])
+    except Exception as ex:  # noqa: BLE001
+        return "error", f"тикет не по форме: {type(ex).__name__} {ex}"
+    return "ticket", t
+
+
+def covered(finding, tickets):
+    """находка покрыта: в готовом тикете узла назван её прогон с её событием -> номер тикета или None."""
+    return next((t["n"] for t in tickets for x in t["ticket"]["runs"]
+                 if x["run"] == finding["run"] and finding["event"] in x["steps"]), None)
+
+
+def review_ok(logp):
+    """последний вердикт оценщика: все части Ok или skip (как probes/1203/tree3.py: ok_last)."""
+    rv = [json.loads(x) for x in open(logp) if '"type": "review"' in x]
+    return bool(rv) and all(p.get("verdict") in ("Ok", "skip") for p in rv[-1]["parts"]) and \
+        any(p.get("verdict") == "Ok" for p in rv[-1]["parts"])
+
+
+def writers(a, view, home, n, ticket_file, branch):
+    """цепочка писателей на тикет n -> (каталог src с правкой, принятой оценщиком, или None; сколько писателей; ошибки)."""
+    prev, errs = None, []
+    for k in range(1, CHAIN + 1):
+        tag = f"{a.name}_t{n:02d}_w{k}"                     # имя графа в теге: оценщик кладёт свои файлы по тегу сессии
+        logp, diff, summ = f"{home}/logs/{tag}.jsonl", f"{home}/out/{tag}.diff", f"{home}/out/{tag}.summary.json"
+        if not os.path.exists(summ):                        # сводка пишется последней: без неё сессия — заново
+            shutil.rmtree(f"{home}/work/{tag}", ignore_errors=True)
+            cmd = ["--repo", f"{a.out}/repo", "--branch", branch]
+            if prev:
+                cmd += ["--prev-diff", prev[0], "--prev-log", prev[1]]
+            cmd += ["--bench", SHORT[a.bench], "--view", view, "--full-view", view, "--ticket", ticket_file, "--tag", tag,
+                    "--home", home, "--seed", str(a.seed), "--stand", a.wstand, "--lint", f"{M}/editor/lint"]
+            log(f"  писатель {tag} на {branch}: старт")
+            if a.dry_plumbing:
+                fake_writer(a, view, home, tag, n, k)
+            else:
+                role(a, W, f"{M}/probes/1205/graph_writer.py", cmd, f"{home}/{tag}.out")
+        if not os.path.exists(summ):
+            errs.append(f"{tag}: нет сводки сессии (сессия упала)")
+            log(f"  ОШИБКА {errs[-1]} — см. {home}/{tag}.out")
+            continue                                        # следующий писатель — от прежнего состояния
+        if '"type": "review"' not in open(logp).read():
+            errs.append(f"{tag}: сессия кончилась без единого вердикта оценщика")
+            log(f"  ОШИБКА {errs[-1]}")
+            continue
+        changed = bool(open(diff).read().strip())
+        if review_ok(logp) and changed:
+            log(f"  писатель {tag}: Ok оценщика")
+            return f"{home}/work/{tag}/src", k, errs
+        log(f"  писатель {tag}: без Ok" + ("" if changed else " (src/ без изменений)"))
+        if changed:
+            prev = (diff, logp)
+    return None, CHAIN, errs
+
+
+def ticket_message(ticket_file):
+    """сообщение коммита — текст тикета, как его видели писатель и оценщик (код ветки writer), без заголовка раздела."""
+    text = subprocess.run([sys.executable, "-c", "import json, sys\nfrom nrhsi.editor import inputs as IN\n"
+                           "sys.stdout.write(IN.ticket_text(json.load(open(sys.argv[1]))))", ticket_file],
+                          cwd=W, capture_output=True, text=True, check=True).stdout
+    head = "## Observation\n"
+    assert text.startswith(head), text[:80]
+    return text[len(head):].strip() + "\n"
+
+
+# ---------- раскрытие узла
+
+def expand(a, tree, save, nid):
+    """-> дети узла (id), не больше OKS."""
+    node = tree["nodes"][nid]
+    view = f"{a.out}/nodes/{nid}"
+    repo = f"{a.out}/repo"
+    ex = node.setdefault("expand", {"drafters": [], "findings": None, "done": False})
+    kids = [c for c, v in tree["nodes"].items() if v.get("parent") == nid]
+    if ex["done"]:
+        return kids
+    results = [json.loads(x) for x in open(f"{view}/logs/results.jsonl")]
+    failed = sorted(r["run"] for r in results if not r["ok"])
+    rh, wh = f"{a.out}/nodes/{nid}.review", f"{a.out}/nodes/{nid}.write"
+    if ex["findings"] is None:
+        runs = sorted(random.Random(f"{a.seed}/{nid}/drafters").sample(failed, min(DRAFTERS, len(failed))))
+        log(f"{nid}: провалов {len(failed)} из {len(results)}; драфтеры на прогонах {runs}")
+        fs, ex["drafters"] = [], []
+        for r in runs:
+            found, why = drafter(a, view, rh, f"d_{r}", r, a.seed)
+            if found is None:
+                log(f"  ОШИБКА драфтер d_{r}: нет файла находок — см. {rh}/d_{r}.out")
+                ex["drafters"].append({"run": r, "findings": None, "error": "нет файла находок"})
+                continue
+            ex["drafters"].append({"run": r, "findings": len(found), "reason": why})
+            fs += [{"run": r, "index": i, "event": f["event"], "description": f["description"], "state": None}
+                   for i, f in enumerate(found, 1)]
+            log(f"  драфтер d_{r}: находок {len(found)} ({why})")
+        random.Random(f"{a.seed}/{nid}/order").shuffle(fs)       # автор 05.12: «порядок случаный да»
+        ex["findings"] = fs
+        save()
+    tickets = [f for f in ex["findings"] if f.get("ticket")]     # тикеты узла
+    for f in ex["findings"]:
+        if len(kids) >= OKS:
+            break
+        if f["state"] is not None:
+            continue
+        name = f"{f['run']}#{f['index']}"
+        if not f.get("ticket"):
+            cov = covered(f, tickets)
+            if cov is not None:
+                f["state"], f["covered_by"] = "covered", cov
+                log(f"{nid} находка {name} (событие {f['event']}): покрыта тикетом {cov:02d} — фильтратору не идёт")
+                save()
+                continue
+            kind, val = filtrator(a, view, rh, f"f_{f['run']}_{f['index']}", f"{rh}/out/d_{f['run']}.findings.json",
+                                  f["index"], a.seed)
+            if kind != "ticket":
+                f["state"], f["why"] = kind, val[:2000]
+                log(f"{nid} находка {name}: фильтратор — {'отказ' if kind == 'reject' else 'ОШИБКА: ' + val[:200]}")
+                save()
+                continue
+            tree["tickets"] += 1
+            n = tree["tickets"]
+            branch = f"feature/ticket-{n:02d}"
+            os.makedirs(f"{a.out}/tickets", exist_ok=True)
+            json.dump(val, open(f"{a.out}/tickets/ticket-{n:02d}.json", "w"), ensure_ascii=False, indent=1)
+            g(repo, "branch", "-f", branch, node["commit"])      # ветка тикета: пока пустая, от замеренного коммита узла
+            f["ticket"], f["n"], f["branch"] = val, n, branch
+            tickets.append(f)
+            log(f"{nid} находка {name}: тикет {n:02d}, прогоны {[x['run'] for x in val['runs']]}, ветка {branch}")
+            save()
+        n, branch = f["n"], f["branch"]
+        tfile = f"{a.out}/tickets/ticket-{n:02d}.json"
+        src, k, errs = writers(a, view, wh, n, tfile, branch)
+        f["writers"], f["errors"] = k, errs
+        if src is None:
+            f["state"] = "no ok"
+            g(repo, "checkout", "-q", "-f", node["branch"])
+            g(repo, "branch", "-D", branch)                      # ветка без принятой правки — не узел
+            log(f"{nid} тикет {n:02d}: Ok нет после {k} писателей — ветка {branch} удалена")
+            save()
+            continue
+        if put_src(repo, branch, src):
+            g(repo, "commit", "-q", "-F", "-", inp=ticket_message(tfile))   # автор 05.12: коммит за писателя — автоматический
+        elif g(repo, "rev-parse", branch).strip() == node["commit"]:
+            raise RuntimeError(f"тикет {n:02d}: оценщик дал Ok, а src/ не отличается от родителя")
+        cid = f"n{n:02d}"
+        tree["nodes"][cid] = {"parent": nid, "branch": branch, "level": node["level"] + 1, "cycle": node["cycle"],
+                              "ticket": n, "n": len(tree["nodes"]), "score": None,
+                              "commit": g(repo, "rev-parse", "HEAD").strip()}
+        f["state"] = "ok"
+        kids.append(cid)
+        log(f"{nid} тикет {n:02d}: правка принята, коммит на {branch} — узел {cid}")
+        save()
+    ex["done"] = True
+    ex["left"] = sum(1 for f in ex["findings"] if f["state"] is None)
+    save()
+    log(f"{nid}: раскрыт — детей {len(kids)}, находок без движения {ex['left']} из {len(ex['findings'])}")
+    return kids
+
+
+# ---------- слияние
+
+def merge(a, tree, save, level, cycle):
+    """4 узла уровня -> develop: первая ветка как есть, остальные — git merge и сессия 9B. -> узел-корень следующего круга."""
+    repo, nodes = f"{a.out}/repo", tree["nodes"]
+    mg = tree["merges"].setdefault(str(cycle), {"picked": None, "done": [], "sessions": []})
+    if mg["picked"] is None:
+        rng = random.Random(f"{a.seed}/merge/{cycle}")
+        by_parent = {}
+        for c in level:
+            by_parent.setdefault(nodes[c]["parent"], []).append(c)
+        pick = [rng.choice(v) for v in by_parent.values()]             # по одному ребёнку от каждого родителя
+        rest = [c for c in level if c not in pick]
+        rng.shuffle(rest)
+        pick = sorted((pick + rest)[:WIDTH], key=lambda c: nodes[c]["ticket"])
+        mg["picked"] = pick
+        save()
+    pick = mg["picked"]
+    branches = [nodes[c]["branch"] for c in pick]
+    log(f"круг {cycle}: слияние {pick} (ветки {branches}); остальные узлы уровня выбрасываются")
+    home = f"{a.out}/merge/c{cycle}"
+    root_view = f"{a.out}/nodes/c{cycle}"
+    for i, (c, b) in enumerate(zip(pick, branches)):
+        if c in mg["done"]:
+            continue
+        g(repo, "checkout", "-q", "-f", "develop")
+        if i == 0:
+            g(repo, "merge", "-q", "--ff-only", b)                     # develop — предок ветки: слияния нет
+            log(f"  {b} -> develop: перемотка (первая ветка)")
+        else:
+            tag = f"{a.name}_m{cycle}_{i}"
+            logp, work = f"{home}/logs/{tag}.jsonl", f"{home}/work/{tag}"
+            if not session_done(logp):
+                shutil.rmtree(work, ignore_errors=True)
+                log(f"  слияние {tag}: {b} -> develop, сессия 9B")
+                args = ["--repo", repo, "--branch", b, "--visible", ",".join(branches), "--bench", SHORT[a.bench],
+                        "--view", root_view, "--full-view", root_view, "--tag", tag, "--home", home, "--seed", str(a.seed),
+                        "--stand", a.wstand, "--lint", f"{M}/editor/lint"]
+                if a.dry_plumbing:
+                    fake_merge(a, home, tag, b, branches)
+                else:
+                    role(a, W, f"{M}/probes/1205/graph_merge.py", args, f"{home}/{tag}.out")
+            if not session_done(logp):
+                raise RuntimeError(f"слияние {tag}: сессия не кончилась — см. {home}/{tag}.out")
+            marks = subprocess.run(["grep", "-rlE", "^(<<<<<<<|>>>>>>>) ", f"{work}/src"], capture_output=True, text=True).stdout.split()
+            g(work, "add", "-A", "src")
+            g(work, "commit", "-q", "-m", f"Merge branch '{b}' into develop")
+            g(repo, "fetch", "-q", work, "develop")
+            g(repo, "merge", "-q", "--ff-only", "FETCH_HEAD")
+            mg["sessions"].append({"tag": tag, "branch": b, "conflict_markers_left": [os.path.relpath(m, work) for m in marks]})
+            log(f"  слияние {tag}: закоммичено" + (f"; ОСТАЛИСЬ маркеры конфликта в {marks}" if marks else ""))
+        mg["done"].append(c)
+        save()
+    for c in level:
+        if c not in pick:                                              # автор 05.12: «остальные выбрасываем»
+            g(repo, "branch", "-D", nodes[c]["branch"], ok=False)
+            nodes[c]["dropped"] = True
+    rid = f"c{cycle + 1}"
+    nodes[rid] = {"parent": None, "merged": pick, "branch": "develop", "level": 0, "cycle": cycle + 1, "n": len(nodes),
+                  "score": None}
+    save()
+    return rid
+
+
+# ---------- заглушки ролей: проверка проводки и git без модели (--dry-plumbing)
+
+def fake_measure(a, pre, view, seed):
+    os.makedirs(f"{view}/logs")
+    shutil.copytree(f"{pre}/src", f"{view}/src")
+    rng = random.Random(seed)
+    rows = [{"run": i, "ok": rng.random() < 0.5, "reason": "x"} for i in range(1, a.m + 1)]
+    with open(f"{view}/logs/results.jsonl", "w") as f:
+        f.write("".join(json.dumps(r) + "\n" for r in rows))
+    json.dump({"ok": sum(r["ok"] for r in rows), "n": len(rows)}, open(f"{view}/summary.json", "w"))
+
+
+def fake_drafter(view, home, tag, run):
+    os.makedirs(f"{home}/out", exist_ok=True)
+    os.makedirs(f"{home}/logs", exist_ok=True)
+    json.dump({"run": run, "reason": "finish",
+               "findings": [{"event": 4, "description": f"A in run {run}"}, {"event": 4, "description": "same place"},
+                            {"event": 8, "description": "B"}, {"event": 9, "description": "C"}]},
+              open(f"{home}/out/{tag}.findings.json", "w"))
+    open(f"{home}/logs/{tag}.jsonl", "w").write('{"type": "end"}\n')
+
+
+def fake_filtrator(view, home, tag, finding_file, index):
+    os.makedirs(f"{home}/logs", exist_ok=True)
+    d = json.load(open(finding_file))
+    f = d["findings"][index - 1]
+    rep = ({"reject": "not in the log"} if f["event"] == 9 else
+           {"description": f"problem at {f['event']}", "runs": [{"run": d["run"], "steps": [f["event"]], "explanation": "shows here"}]})
+    open(f"{home}/logs/x_{tag}.jsonl", "w").write(json.dumps({"type": "end", "reason": "finish", "reports": [rep]}) + "\n")
+
+
+def fake_writer(a, view, home, tag, n, k):
+    for d in ("logs", "out", f"work/{tag}"):
+        os.makedirs(f"{home}/{d}", exist_ok=True)
+    shutil.rmtree(f"{home}/work/{tag}")
+    shutil.copytree(f"{view}/src", f"{home}/work/{tag}/src")
+    ok = (n + k) % 3 != 0
+    p = sorted(x for x in glob.glob(f"{home}/work/{tag}/src/*.py") if not x.endswith("bridge.py"))[n % 2]
+    open(p, "a").write(f"\n\ndef change_{n}_{k}():\n    # note\n    return {n}\n")
+    open(f"{home}/out/{tag}.diff", "w").write("x\n")
+    open(f"{home}/out/{tag}.summary.json", "w").write("{}")
+    open(f"{home}/logs/{tag}.jsonl", "w").write(
+        json.dumps({"type": "review", "parts": [{"part": "code", "verdict": "Ok" if ok else "Failed"}]}) + "\n" + '{"type": "end"}\n')
+
+
+def fake_merge(a, home, tag, b, branches):
+    work = f"{home}/work/{tag}"
+    os.makedirs(f"{home}/logs", exist_ok=True)
+    os.makedirs(f"{home}/work", exist_ok=True)
+    shutil.rmtree(work, ignore_errors=True)
+    g(f"{home}/work", "clone", "-q", "--single-branch", "--branch", "develop", f"{a.out}/repo", work)
+    g(work, "fetch", "-q", "origin", *[f"{x}:{x}" for x in branches])
+    g(work, "merge", "--no-ff", "--no-commit", b, ok=False)
+    for f in g(work, "diff", "--name-only", "--diff-filter=U").split():      # заглушка «разрешает» конфликт: обе стороны
+        t = open(f"{work}/{f}").read()
+        open(f"{work}/{f}", "w").write("\n".join(x for x in t.split("\n") if not x.startswith(("<<<<<<< ", "=======", ">>>>>>> "))))
+    open(f"{home}/logs/{tag}.jsonl", "w").write('{"type": "end"}\n')
+
+
+# ---------- граф
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("bench", choices=sorted(SHORT))
     ap.add_argument("--out", required=True)
-    ap.add_argument("--m", type=int, default=40, help="задач на замер узла")
-    ap.add_argument("--k", type=int, default=5, help="проваленных трасс на сессию исследователя")
-    ap.add_argument("--s", type=int, default=3, help="сессий исследователя (= кандидатов) на узел")
-    ap.add_argument("--children", type=int, default=10, help="сколько детей замерить")
+    ap.add_argument("--m", type=int, default=40)
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--top", type=int, default=5, help="из скольких лучших открытых узлов выбирается развиваемый")
-    ap.add_argument("--temp", type=float, default=0.06, help="T softmax по доле ok среди --top (порядка шума замера)")
-    ap.add_argument("--stand", default="default", help="профиль стенда (stands/<имя>.json) для замера и ролей")
+    ap.add_argument("--cycles", type=int, default=99, help="сколько кругов пройти (автор 05.12: «идти пока идется»)")
+    ap.add_argument("--stand", default="think9c7", help="профиль стенда для замера (исполнитель)")
+    ap.add_argument("--dstand", default="think9c7", help="профиль драфтера")
+    ap.add_argument("--fstand", default="res9t7", help="профиль фильтратора")
+    ap.add_argument("--wstand", default="think9c7", help="профиль писателя и слияния (оценщик — eval9m7, в коде писателя)")
     ap.add_argument("--workers", type=int, default=2, help="эпизодов замера параллельно")
-    ap.add_argument("--bench-py", help="python с зависимостями бенчмарка (по умолчанию <bench>/.venv/bin/python)")
-    ap.add_argument("--lint", help="каталог с pyflakes для редактора (иначе — из окружения)")
+    ap.add_argument("--dry-plumbing", action="store_true", help="роли и замер — заглушки: проверка проводки и git без модели")
     a = ap.parse_args()
-    a.bench_py = a.bench_py or f"{ROOT}/{a.bench}/.venv/bin/python"
-    out = os.path.realpath(a.out)
-    path = f"{out}/tree.json"
-    tree = json.load(open(path)) if os.path.exists(path) else {"nodes": {}}
-    nodes = tree["nodes"]
+    a.out = os.path.realpath(a.out)
+    a.name = os.path.basename(a.out)
+    os.makedirs(f"{a.out}/nodes", exist_ok=True)
+    path = f"{a.out}/tree.json"
+    tree = json.load(open(path)) if os.path.exists(path) else {"nodes": {}, "tickets": 0, "merges": {}, "end": None}
 
     def save():
-        json.dump(tree, open(path + ".tmp", "w"), indent=1)
+        json.dump(tree, open(path + ".tmp", "w"), indent=1, ensure_ascii=False)
         os.replace(path + ".tmp", path)
 
-    def add_node(nid, parent, view):
-        score = measure(a, view, f"{out}/{nid}", a.seed * 100_000 + len(nodes))   # свежие задачи на каждый замер
-        nodes[nid] = {"parent": parent, "score": score, "pool": None}
+    gits = {d: subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=d, capture_output=True, text=True).stdout.strip()
+            for d in (M, W, D)}
+    tree.setdefault("starts", []).append({"time": time.strftime("%Y-%m-%d %H:%M"), "git": gits, "args": vars(a)})
+    tree["end"] = None
+    nodes = tree["nodes"]
+    repo_init(a)
+    if "c1" not in nodes:
+        nodes["c1"] = {"parent": None, "branch": "develop", "level": 0, "cycle": 1, "n": 0, "score": None}
+    save()
+    log(f"граф {a.bench}: старт, коды ролей {gits}")
+    try:
+        cycle = max(v["cycle"] for v in nodes.values())
+        while True:
+            root = f"c{cycle}"
+            measure(a, tree, save, root)
+            if cycle > a.cycles:
+                raise Stop(f"пройдено кругов: {a.cycles}")
+            level = [root]
+            while True:
+                kids, empty = [], []
+                for n in level:
+                    ks = expand(a, tree, save, n)
+                    kids += ks
+                    if not ks:
+                        empty.append(n)
+                if empty:      # автор 05.12: «если 0 -- просто остановимся и смотрим»; уровень перед этим дораскрыт [моё]
+                    raise Stop(f"ни одной правки с Ok у узлов {empty} — смотреть")
+                if len(kids) >= WIDTH:
+                    break
+                for c in kids:
+                    measure(a, tree, save, c)
+                level = kids
+            merge(a, tree, save, kids, cycle)
+            cycle += 1
+    except Stop as e:
+        tree["end"] = str(e)
         save()
-        print(f"{nid}: {score:.3f} (parent {parent})", flush=True)
-
-    os.makedirs(out, exist_ok=True)
-    git = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    tree.setdefault("starts", []).append(git)       # коммит метода на каждый запуск (сессии пишут его в node.sessions)
-    if "n0" not in nodes:
-        if not os.path.isdir(f"{out}/start"):
-            make_start.make_view(a.bench, f"{out}/start")
-        add_node("n0", None, f"{out}/start")
-    while len(nodes) - 1 < a.children:
-        open_ = [n for n, v in nodes.items() if v["pool"] is None or v["pool"]]
-        if not open_:
-            print("all pools are empty")
-            break
-        top = sorted(open_, key=lambda n: -nodes[n]["score"])[:a.top]
-        rng = random.Random(f"{a.seed}/pick/{len(nodes)}/{sum(v['pool'] is not None for v in nodes.values())}")
-        w = [math.exp((nodes[n]["score"] - nodes[top[0]]["score"]) / a.temp) for n in top]   # softmax(доля ok / T)
-        nid = rng.choices(top, weights=w)[0]
-        tree.setdefault("picks", []).append({"node": nid, "top": top})
-        node = nodes[nid]
-        if node["pool"] is None:                              # исследовать узел: S сессий -> S кандидатов
-            pool, node["sessions"] = [], []
-            for j in range(a.s):
-                tag, seed = f"{nid}_{j}", a.seed * 1000 + j
-                rng = random.Random(f"{a.seed}/{nid}/{j}")
-                rv, ev = rng.choice(sorted(REVIEWERS)), rng.choice(sorted(EDITORS))
-                rhome = f"{out}/{nid}.research/{j}"
-                sess = {"tag": tag, "git": git, "reviewer": rv, "editor": ev, "reports": None, "applied": None, "view": None}
-                node["sessions"].append(sess)
-                sess["reports"] = research(a, f"{out}/{nid}", rhome, tag, seed, rv)
-                save()
-                if not sess["reports"]:
-                    continue
-                view, applied = edit(a, f"{out}/{nid}", rhome, f"{out}/{nid}.edit/{j}", tag, seed, ev)
-                sess["applied"], sess["view"] = applied, view
-                if applied:
-                    pool.append(view)
-                save()
-            node["pool"] = pool                               # до конца цикла None: падение -> узел исследуется заново
-            save()
-            continue
-        child, view = f"n{len(nodes)}", node["pool"].pop(0)
-        add_node(child, nid, view)
-        nodes[child]["from"] = next(s for s in node["sessions"] if s["view"] == view)["tag"]
+        log(f"СТОП: {e}")
+    except BaseException as e:
+        tree["end"] = f"ошибка: {type(e).__name__}: {e}"[:500]
         save()
-    # TODO слияние узлов разных веток (D2) — второй поставщик правок, условия не решены
-    best = max(nodes, key=lambda n: nodes[n]["score"])
-    print(f"best: {best} {nodes[best]['score']:.3f}")
+        log(f"ОШИБКА графа: {type(e).__name__}: {e}")
+        raise
 
 
 if __name__ == "__main__":

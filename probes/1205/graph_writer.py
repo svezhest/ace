@@ -18,7 +18,42 @@ TAIL = 'WK.build_work = build_work\n\nsys.argv = ["nrhsi.editor"] + rest\ncli.ma
 assert SRC.endswith(TAIL), "rn_chain_writer.py изменился: конец файла не тот"
 ns = {"__name__": "rn_chain_writer", "__file__": os.path.join(HERE, "..", "1203", "rn_chain_writer.py")}
 exec(compile(SRC[:-len(TAIL)], ns["__file__"], "exec"), ns)      # всё, кроме подмены build_work и запуска
-WK, S, GIT, _build, _stamp, cli = ns["WK"], ns["S"], ns["GIT"], ns["_build"], ns["_stamp"], ns["cli"]
+WK, S, GIT, _build, _stamp, cli, C = ns["WK"], ns["S"], ns["GIT"], ns["_build"], ns["_stamp"], ns["cli"], ns["C"]
+
+# --- лимит (автор 04.12: «80 и предупреждение за 3 шага», «число в промпте не пишем»; про стоп на повторе — «а side
+# effects?», не решено: стопа нет, ответ на повтор прежний). RN1 шёл без лимита bash; здесь 80 вызовов bash, за три до
+# конца — заметка в ответе на вызов, затем финальные ходы.
+from nrhsi.editor import tools as TO, phase as PH, lint as LI   # noqa: E402
+C.BASH_LIMIT, WARN_LEFT = 80, 3
+_bash = TO.bash_call
+
+
+def bash_call(run, args, res):
+    out, fin = _bash(run, args, res)
+    if run.st["bash_calls"] == C.BASH_LIMIT - WARN_LEFT and not run.final_left and not getattr(run, "warned_bash", False):
+        run.warned_bash = True
+        out += f"\n\n[note: {WARN_LEFT} bash calls left.]"
+    return out, fin
+
+
+def enter_final(run, why):
+    """как phase.enter_final, но без числа лимита в тексте."""
+    run.final_left, run.final_why = C.FINAL_TURNS, why
+    head = ("You have used all your bash calls." if why == "bash limit" else
+            "You have used all your tool calls." if why == "step budget" else "The context is almost full.")
+    lint_ = LI.lint_changed(run.root)
+    run.note_user(f"{head} bash is no longer available. Edits are still applied, and check still goes to the reviewer; "
+                  f"{C.FINAL_TURNS} turns remain, then the session ends." + (f"\n\n{lint_}" if lint_ else ""))
+
+
+TO.bash_call, PH.enter_final = bash_call, enter_final
+
+# --- история ветки: в графе у ветки тикета есть предки — прежние правки с их наблюдениями (сообщения коммитов)
+P = ns["P"]
+_OLD = "the last commit is the original src/, the one the runs in logs/ were recorded with, and git diff shows how src/ differs from it now."
+assert P.SYSTEM.count(_OLD) == 1
+P.SYSTEM = P.SYSTEM.replace(_OLD, _OLD + " The commits before it are the changes made to the harness earlier; the message of each "
+                            "is the observation it was made for.")
 
 
 def build_work(bench, tag):
