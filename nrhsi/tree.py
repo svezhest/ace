@@ -2,9 +2,9 @@
 истории git до этого коммита; пробный первый уровень v3 — probes/1203/tree3.py.
 
 Оркестратор поверх ролей, каждая роль — отдельный процесс из своей рабочей копии:
-  драфтер, фильтратор — probes/1204/drafter_multi2.py, filtrator.py из ~/Projects/nrhsi-probes/1204-DF-drafter-filter;
-  писатель с оценщиком — probes/1205/graph_writer.py из ~/Projects/nrhsi-writer (ветка writer);
-  слияние — probes/1205/graph_merge.py оттуда же; замер — раннер бенча в этом репозитории.
+  драфтер, фильтратор — probes/1204/drafter_multi2.py, filtrator.py; писатель с оценщиком — probes/1205/graph_writer.py;
+  слияние — probes/1205/graph_merge.py; замер — раннер бенча. Все — из этого репозитория (до слияния веток ролей 05.12
+  драфтер и фильтратор шли из копии probe/1204-DF-drafter-filter, писатель и слияние — из ветки writer).
 
 Репозиторий графа OUT/repo (под git только src/): ветка develop — корень круга; тикет NN — ветка feature/ticket-NN от
 ветки узла-родителя (develop или feature/ticket-PP), писатель начинает на ней, пока она пуста; правку с Ok оценщика
@@ -28,8 +28,7 @@ OUT/STOP — новая сессия не стартует, граф выход�
 import argparse, glob, json, os, random, shutil, subprocess, sys, time
 
 M = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-W = "/Users/user/Projects/nrhsi-writer"
-D = "/Users/user/Projects/nrhsi-probes/1204-DF-drafter-filter"
+W = D = M      # 05.12: ветки writer и probe/1204-DF-drafter-filter слиты в develop — все роли идут из этого репозитория
 sys.path.insert(0, M)
 sys.path.insert(0, f"{M}/tools")
 from nrhsi import plain          # noqa: E402
