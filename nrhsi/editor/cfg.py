@@ -17,7 +17,7 @@ BENCH = None             # --bench (work.build_work)
 REVIEW_OBS = None        # файл наблюдения (--input-text): его же получает оценщик на finish
 FULL_VIEW = None         # --full-view: вид со всеми прогонами узла — на нём оценщик перепрогоняет правку (путь даёт
                          # вызывающий: граф — вид узла; пробы до 03.12 — runs/full_1112/<вид>)
-TICKET = None            # --ticket: {change_expected: prompt|control|any, runs, keep} — ожидание ревьювера; проверка после правки
+TICKET = None            # --ticket: тикет фильтратора {description, runs: [{run, steps, explanation}]} — наблюдение писателя и оценщика
 
 BASH_LIMIT = 100         # вызовов bash; потом — финальные ходы. 14.11: предохранитель, писателю не называется (было 25 в промпте — якорь)
 STEP_BUDGET = 200        # всех вызовов инструментов; предохранитель

@@ -1,6 +1,7 @@
 """Оценщик правки на finish писателя (автор 13.11): вместо проверок после правки (smoke, rerun, тикет) писатель получает
-вердикт оценщика. Две части, каждая своим вызовом (EV14): логика — подача автора (EV12: заголовок блока
-«previously OK / NOT OK», окно до места, редкие шаги раньше; промпт `runs_v2`; выбрана 17.11 по EV26), перепрогон после промпта; промпт — всё, что модель получает до шага 1, до и после правки (`prompt_edit`).
+вердикт оценщика. Две части, каждая своим вызовом (EV14): логика — подача автора (EV12: блок на прогон,
+окно до места, редкие шаги раньше; промпт `runs_v2`; выбрана 17.11 по EV26; 05.12 автор: метка «previously OK / NOT OK»
+убрана как сбивающая — прогон помечен «named / not named in the observation», цель — отличие в прогонах тикета и только в них), перепрогон после промпта; промпт — всё, что модель получает до шага 1, до и после правки (`prompt_edit`).
 Ok — обе части Ok или пропущены; иначе писатель получает ответ оценщика как есть."""
 import json
 import os
@@ -81,14 +82,17 @@ def _obs(path):
 
 def review(run):
     """-> (ok, текст для писателя, запись для лога)."""
-    (full, work), obs = full_and_work(), _obs(C.REVIEW_OBS)
+    from . import inputs as IN
+    (full, work) = full_and_work()
+    obs = IN.ticket_text(C.TICKET) if C.TICKET else _obs(C.REVIEW_OBS)   # тикет — тем же текстом, что у писателя
+    named = IN.ticket_runs(C.TICKET) if C.TICKET else None
     final = EI.ES.read_src(os.path.join(run.root, "src"))
     prof = None if STAND == "haiku" else json.load(open(os.path.join(ROOT, "stands", STAND + ".json")))
     tag = f"{os.path.basename(run.root)}_{run.st['tool_calls']}"
     rec, bad = {"type": "review", "call": run.st["tool_calls"], "stand": STAND, "parts": []}, []
     try:
         parts = [("code", EI.build_from([(0, final)], full, C.BENCH, obs, work, tag, blocks=True, logic_only=True,
-                                         win=(6, 0), sparse=((15, 10), (10, 5), (7, 3)), v2=True), "runs_v2"),
+                                         win=(6, 0), sparse=((15, 10), (10, 5), (7, 3)), v2=True, named=named), "runs_v2"),
                  ("prompt", EI.build_prompt_from(final, full, C.BENCH, obs), "prompt_edit")]
     except subprocess.TimeoutExpired as e:
         # 14.11 (EV16 00): перепрогон не кончился — харнесс, вероятно, крутится без вызова модели; это факт о правке

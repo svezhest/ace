@@ -64,7 +64,11 @@ assert _VERS in _GIVEN_BLOCKS
 # EV12 (автор 13.11): шаги зовутся Step, без таблицы прогонов; форма ответа — «step K»
 _FORM_RUNS_STEP = _FORM_RUNS.replace("Run N, model call K:", "Run N, step K:").replace("Where: run N, model call K:", "Where: run N, step K:")
 assert _FORM_RUNS_STEP.count("step K") == 2
-PROMPTS["runs_v2"] = f"{_INTRO}\n\n{_GOAL_V1}\n\nYou get {_GIVEN_BLOCKS.replace(_VERS, '')}\n\n{_FORM_RUNS_STEP}"
+# 05.12 (автор): «дифф ожидать и в failed и в ok, и только в тех что в тикете» — цель по прогонам наблюдения, не по исходу
+_GOAL_V2 = ("Your goal is to say whether the edit is right: whether, in the recorded runs, it changes what the harness "
+            "does at the problem the observation describes, in the runs the observation names, and leaves every other "
+            "run exactly as in the log.")
+PROMPTS["runs_v2"] = f"{_INTRO}\n\n{_GOAL_V2}\n\nYou get {_GIVEN_BLOCKS.replace(_VERS, '')}\n\n{_FORM_RUNS_STEP}"
 PROMPTS["runs_w"] = f"{_INTRO}\n\n{_GOAL_V1}\n\nYou get {_GIVEN_BLOCKS.replace(_VERS, '')}\n\n{_FORM_RUNS}"
 # EV13 (автор 13.11): правку промпта смотрит отдельный оценщик — задача, промпт до и после; цель вместо запретов,
 # без условия конкретной задачи
@@ -336,8 +340,10 @@ def _chars(work, run):
     return tot, before
 
 
-def run_blocks_v2(bench, src, logs, work, state, sparse=None, before=6, after=3, j=None):
-    """EV12 (автор 13.11): без таблицы прогонов; заголовок прогона — исход, длина и место расхождения в знаках и шагах;
+def run_blocks_v2(bench, src, logs, work, state, sparse=None, before=6, after=3, j=None, named=None):
+    """EV12 (автор 13.11): без таблицы прогонов; заголовок прогона — длина и место расхождения в знаках и шагах
+    (исход «previously OK / NOT OK» убран 05.12: автор — «сейчас misleading»); named — прогоны тикета: заголовок
+    помечает прогон «named in the observation» / «not named in the observation», сводка называет те и другие;
     «Context:» — шаги до места; «<-- Divergence point»; «Diff:» — что харнесс делал в логе и что делает теперь;
     шаги лога после места с оговоркой, что теперь они могут быть другими."""
     j = j or events(bench, src, logs)
@@ -346,33 +352,44 @@ def run_blocks_v2(bench, src, logs, work, state, sparse=None, before=6, after=3,
     out = [f"{len(runs)} runs replayed with the edited src/. {len(moved)} go differently from the log: runs "
            f"{', '.join(moved) or 'none'}. The other {len(runs) - len(moved)} go exactly as in the log. Each run is "
            "replayed up to the first place where the edited harness does something different from the log."]
+    lab = lambda r: ""
+    if named is not None:
+        nm = {str(x) for x in named}
+        lab = lambda r: " (named in the observation)" if r in nm else " (not named in the observation)"
+        ins, outs = [r for r in moved if r in nm], [r for r in moved if r not in nm]
+        same_ = sorted(nm - set(moved), key=int)
+        if moved:
+            out[0] += (f" Of the runs that go differently, the observation names runs {', '.join(ins)}; it does not "
+                       f"name runs {', '.join(outs)}." if ins and outs else
+                       " The observation names all of the runs that go differently." if ins else
+                       " The observation names none of the runs that go differently.")
+        if same_:
+            out[0] += f" Runs {', '.join(same_)}, which the observation names, go exactly as in the log."
     # EV13: прогоны, расходящиеся до шага 1 (правка промпта), — одним разделом, если текст расхождения у всех один
     # (без «run N (…):»); иначе — по блоку, как раньше. 20–30 одинаковых блоков нового не дают.
     lst = lambda d: (d["call"] - 1) if d["kind"] == "model" else (d["call"] or 0)
     first = [r for r in moved if lst(j["div"][r]) < 1]
     same = {re.sub(r"^run \d+ \([a-z]+\): ", "", j["div"][r]["text"]) for r in first}
     if len(first) > 1 and len(same) == 1:
-        okr = [r for r in first if j["ok"][r]]
-        bad = [r for r in first if not j["ok"][r]]
         out.append(f"### Runs {', '.join(first)}: they diverge before step 1, all in the same way.\n"
-                   f"Previously OK (task solved): runs {', '.join(okr) or 'none'}. Previously NOT OK (task failed): "
-                   f"runs {', '.join(bad) or 'none'}.\nDiff: {same.pop()}")
+                   + (f"Named in the observation: runs {', '.join(r for r in first if r in nm) or 'none'}. Not named "
+                      f"in the observation: runs {', '.join(r for r in first if r not in nm) or 'none'}.\n"
+                      if named is not None else "") + f"Diff: {same.pop()}")
         moved = [r for r in moved if r not in first]
     for r in moved:
         d = j["div"][r]
         k = d["call"]
         tot, bef = _chars(work, r)
-        prev = "OK (task solved)" if j["ok"][r] else "NOT OK (task failed)"
         # место — после шага last: для «what the model sees differs» call = K (расходится вход вызова K), для конца
         # эпизода, падения и задачи (end / crash / bridge) call = число сделанных вызовов
         last = (k - 1) if d["kind"] == "model" else (k or 0)
         k = last + 1
         if last < 1:
-            out.append(f"### Run {r}: previously {prev}, {tot} chars, {len(bef)} steps; now diverges before step 1.\n"
+            out.append(f"### Run {r}{lab(r)}: {tot} chars, {len(bef)} steps; now diverges before step 1.\n"
                        f"Diff: {d['text']}")
             continue
         at = bef[k - 1] if k - 1 < len(bef) else tot
-        blk = [f"### Run {r}: previously {prev}, {tot} chars, {len(bef)} steps; now diverges at {at} chars, after "
+        blk = [f"### Run {r}{lab(r)}: {tot} chars, {len(bef)} steps; now diverges at {at} chars, after "
                f"step {k - 1}.", "Context:"]
         if sparse:
             import random
@@ -462,7 +479,7 @@ def build(row, rows, view, bench, obs, work, full_steps=False, shuffle=None, blo
 
 
 def build_from(files, view, bench, obs, work, state, full_steps=False, shuffle=None, blocks=False, earlier=False, brief=False,
-               win=None, sparse=None, v2=False, logic_only=False, div_row=None):
+               win=None, sparse=None, v2=False, logic_only=False, div_row=None, named=None):
     """build по готовому ряду версий правки files = [(ход, {rel: текст})], последняя — итог; state — зерно случайных шагов."""
     src0 = ES.read_src(os.path.join(view, "src"))
     final = files[-1][1]
@@ -504,7 +521,7 @@ def build_from(files, view, bench, obs, work, state, full_steps=False, shuffle=N
             open(p, "w").write(text)
         if v2:
             parts.append("## Replay of all recorded runs with the edited src/\n"
-                         + note + run_blocks_v2(bench, os.path.join(tmp, "src"), os.path.join(view, "logs"), work, state, sparse, j=j))
+                         + note + run_blocks_v2(bench, os.path.join(tmp, "src"), os.path.join(view, "logs"), work, state, sparse, j=j, named=named))
             return "\n\n".join(parts)
         if blocks:
             table = subprocess.run([sys.executable, "tests/runs.py"], cwd=work, capture_output=True, text=True).stdout.strip()

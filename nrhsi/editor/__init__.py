@@ -1,8 +1,8 @@
 """Писатель: правит харнесс агента по наблюдениям ревьювера. Сессия одной модели с инструментами bash (чтение копии),
 edit(path, old, new) и finish.
 
-Вход: наблюдения (принятые report сессии ревьювера или готовый текст) и, если есть, тикет — ожидание ревьювера
-{change_expected, runs, keep}: абзац в конце наблюдения и проверка после каждой правки.
+Вход: наблюдения (принятые report сессии ревьювера или готовый текст) либо тикет фильтратора
+{description, runs: [{run, steps, explanation}]} — его текст (inputs.ticket_text) получают и писатель, и оценщик.
 Рабочий каталог сессии: work/<tag>/ = README.md, src/ и logs/ вида + tests/: smoke.py (src/harness.py на заглушке среды
 и модели), rerun.py (повтор записанных прогонов на текущем src/), runs.py (чтение логов), orig_src/ (src/ до правок).
 Каждая применённая правка сразу проверяется: pyflakes, smoke, rerun всех прогонов и Ok / Failed по тикету — в ответе
@@ -15,7 +15,7 @@ lint (pyflakes), state (Run), tools (вызовы), gate (проверки пр�
 turn (ход), session (run_session), cli (main). nrhsi.editor.ИМЯ = имя из модуля-владельца (nrhsi/facade.py).
 Что было в пакете до 10.11 и убрано (плечи, флаги проб) — docs/REMOVED-1110.md.
 
-  python -m nrhsi.editor --home DIR --bench alf --view VIEW --input-text OBS.txt --ticket TICKET.json --tag t
+  python -m nrhsi.editor --home DIR --bench alf --view VIEW --ticket TICKET.json --full-view VIEW --tag t
 """
 from .. import facade as _facade
 from . import cfg, prompt, schema, inputs, work, edit, lint, state, tools, gate, phase, turn, session, cli
