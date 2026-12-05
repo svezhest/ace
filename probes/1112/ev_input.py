@@ -526,12 +526,15 @@ def build_prompt(row, view, bench, obs):
     return build_prompt_from(ES.chain(os.path.join(ROOT, row["log"]), src0)[: row["n"]][-1][1], view, bench, obs)
 
 
-def build_prompt_from(final, view, bench, obs):
-    """build_prompt по готовым файлам правки (rel -> текст, как ES.read_src)."""
-    run = (re.findall(r"run_(\d+)", obs) or ["1"])[0]
+def build_prompt_from(final, view, bench, obs, run=None):
+    """build_prompt по готовым файлам правки (rel -> текст, как ES.read_src). run — прогон, на котором показать промпт:
+    05.12 — первый прогон тикета (в тексте тикета нет «run_N», прежний поиск по тексту давал бы прогон 1)."""
+    run = str(run) if run is not None else (re.findall(r"run_(\d+)", obs) or ["1"])[0]
     with tempfile.TemporaryDirectory() as tmp:
         p = subprocess.run([sys.executable, "-c", PROMPT0, os.path.join(ROOT, "editor"), bench, _write(final, tmp),
                             os.path.join(view, "logs"), run], capture_output=True, text=True, timeout=900)
+    if p.returncode or not p.stdout.strip():
+        raise RuntimeError(f"оценщик промпта: перепрогон начала прогона {run} не дал вывода: {p.stderr[-600:]}")
     pr = json.loads(p.stdout.strip().splitlines()[-1])
     if not pr:
         return None

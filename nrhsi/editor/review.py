@@ -132,7 +132,7 @@ def review(run):
     try:
         parts = [("code", EI.build_from([(0, final)], full, C.BENCH, obs, work, tag, blocks=True, logic_only=True,
                                          win=(6, 0), sparse=((15, 10), (10, 5), (7, 3)), v2=True, named=named), PROMPT_CODE),
-                 ("prompt", EI.build_prompt_from(final, full, C.BENCH, obs), PROMPT_TEXT)]
+                 ("prompt", EI.build_prompt_from(final, full, C.BENCH, obs, run=named[0] if named else None), PROMPT_TEXT)]
     except subprocess.TimeoutExpired as e:
         # 14.11 (EV16 00): перепрогон не кончился — харнесс, вероятно, крутится без вызова модели; это факт о правке
         text = (f"Replaying the recorded runs on the changed src/ did not finish within {int(e.timeout) // 60} minutes. "
