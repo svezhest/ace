@@ -229,7 +229,9 @@ def root_prelude(root):
 def root_paths(text, root):
     text = re.sub(r'  File "' + re.escape(C.SITE) + r'/sitecustomize\.py", line \d+, in \w+\n[^\n]*\n', "", text)
     text = re.sub(r"/bin/bash: line \d+: ", "bash: ", text)       # номер строки — с учётом пролога
-    text = text.replace(C.BIN, "/usr/local/bin").replace(root + "/", "/").replace(root, "/")
+    # 06.12 (автор: «which runs -- пусть будет ответ как и прочего в нашем баше»): каталог наших программ (runs, python3)
+    # показан как /usr/bin — там же, где grep и sed; прежний /usr/local/bin модели шли читать (GR1: 2 писателя, ~17 ходов)
+    text = text.replace(C.BIN, "/usr/bin").replace(root + "/", "/").replace(root, "/")
     return text.replace(py_paths()["framework"], "/usr/local") if C.PYTHON or C.RUNS_TOOL else text   # stdlib в трассах
 
 

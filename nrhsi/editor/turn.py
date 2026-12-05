@@ -73,7 +73,8 @@ def no_call(run, r, rec):
     txt = r["content"] or ""
     malformed = r["bad"] or "<tool_call>" in txt or "<function=" in txt
     run.w(rec)
-    run.note_user("Your reply contained a tool call the system could not parse. Call a tool again using the "
+    run.note_user(F.CUT_REPLY if r["finish_reason"] == "length" else
+                  "Your reply contained a tool call the system could not parse. Call a tool again using the "
                   "tool-calling format." if malformed else
                   "Your reply contained no tool call. Continue with the tools; call check when you have a change.")
     return "forced: too many replies without a tool call" if st["no_call"] >= C.MAX_NO_CALL else None
@@ -82,11 +83,17 @@ def no_call(run, r, rec):
 def run_calls(run, amsg, rec):
     """Вызовы ответа по порядку; finish обрывает остальные -> был ли finish."""
     finished = False
-    for c in amsg.get("tool_calls", []):
+    cs = amsg.get("tool_calls", [])
+    for j, c in enumerate(cs):
         run.st["tool_calls"] += 1
         res = {"name": c["function"]["name"]}
         try:
-            out, finished = TO.do_call(run, c["function"]["name"], c["function"]["arguments"], res)
+            if rec.get("finish_reason") == "length" and j == len(cs) - 1:      # ответ оборван по длине: вызов не исполняется
+                run.st["bad_call"] += 1
+                res["format_fail"] = "cut"
+                out, finished = F.CUT_CALL, False
+            else:
+                out, finished = TO.do_call(run, c["function"]["name"], c["function"]["arguments"], res)
         except Exception as e:  # noqa: BLE001
             res["harness_error"] = traceback.format_exc()[-2000:]
             out, finished = f"Error: {type(e).__name__}: {str(e)[:300]}", False

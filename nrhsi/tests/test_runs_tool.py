@@ -76,11 +76,15 @@ class Spec(unittest.TestCase):
             self.assertIn(RS.cli_line(a), helped)
             self.assertIn(RS.cli_line(a), RS.readme())
             self.assertIn(RS.call_line(a), RS.tool_schema()["function"]["description"])
+        self.assertEqual(RS.call_line(P.EXAMPLES[3][0]), 'runs {"run": [6], "from": 40, "to": 45, "format": "full"}')
 
     def test_every_example_runs_and_the_call_prints_what_the_command_prints(self):
         """Каждый пример исполняется; вызов инструмента печатает то же, что команда (с точностью до вида подсказок)."""
         import shlex
         for a, _ in P.EXAMPLES:
+            if "lines" in a:                    # строк 61-120 у события образца нет: пример проверен разбором и тестом lines
+                self.assertEqual(self.call(a)[2].splitlines()[0], "runs: lines 61-120: the output has 4 lines")
+                continue
             rc1, out1, err1 = self.call(a)
             rc2, out2, err2 = self.run_(*shlex.split(RS.cli_line(a))[1:])
             self.assertIn(rc1, (0, 1), (a, err1))                                  # 1 — у grep нет совпадений
@@ -96,16 +100,16 @@ class Spec(unittest.TestCase):
 
     def test_hints_speak_the_form_of_the_call(self):
         rc, out, _ = self.call({"run": [6], "from": 40, "to": 42})
-        self.assertEqual(out.splitlines()[-1], '[one line per event; the whole text of an event: runs(run=[6], from=40, to=40, format="full")]')
+        self.assertEqual(out.splitlines()[-1], '[one line per event; the whole text of an event: runs {"run": [6], "from": 40, "to": 40, "format": "full"}]')
         rc, out, _ = self.run_("6", "--from", "40", "--to", "42")
         self.assertEqual(out.splitlines()[-1], "[one line per event; the whole text of an event: runs 6 --from 40 --to 40 --format full]")
 
     def test_errors_of_a_call(self):
-        ex = 'examples: runs()    runs(run=[6], from=40, to=45, format="full")    runs(run=[6], grep=["-i", "error"])\n'
-        for a, text in (({"runs": [6]}, "runs: Unknown argument: runs. Arguments: run, outcome, from, to, event, format, grep\n"),
-                        ({"run": [6], "to": "45"}, 'runs: to: Expected type: int, got: str. Example: runs(run=[6], from=40, to=45, format="full")\n'),
-                        ({"run": "6"}, "runs: run: Expected type: array[int], got: str. Example: runs(run=[6])\n"),
-                        ({"run": [6], "grep": []}, 'runs: grep: Missing pattern. Example: runs(run=[6], grep=["-i", "error"])\n'),
+        ex = 'examples: runs {}    runs {"run": [6], "from": 40, "to": 45, "format": "full"}    runs {"run": [6], "grep": ["-i", "error"]}\n'
+        for a, text in (({"runs": [6]}, "runs: Unknown argument: runs. Arguments: run, outcome, from, to, event, format, grep, lines\n"),
+                        ({"run": [6], "to": "45"}, 'runs: to: Expected type: int, got: str. Example: runs {"run": [6], "from": 40, "to": 45, "format": "full"}\n'),
+                        ({"run": "6"}, 'runs: run: Expected type: array[int], got: str. Example: runs {"run": [6]}\n'),
+                        ({"run": [6], "grep": []}, 'runs: grep: Missing pattern. Example: runs {"run": [6], "grep": ["-i", "error"]}\n'),
                         ({"run": [6], "format": "long"}, "runs: format long: the formats are oneline, medium, full, json\n"),
                         ({"run": [99]}, "runs: there is no run 99; the runs are 1, 2, 6\n")):
             rc, out, err = self.call(a)
@@ -113,6 +117,36 @@ class Spec(unittest.TestCase):
         rc, out, err = self.run_("--call", "{not json")
         self.assertEqual(rc, 2)
         self.assertTrue(err.startswith("runs: Expected type: object, got: "), err)
+
+    def test_lines_read_on_inside_the_call(self):
+        """06.12 (автор: «он не умеет пагинировать. надо научить прямо внутри тулл колл»): что не влезло — тем же вызовом
+        с lines; строки — те же, что у команды в конвейер."""
+        d = os.path.join(self.d, "logs")
+        recs = numbered([{"event": "prompt", "messages": [{"role": "user", "content": "\n".join(f"line {i} " + "p" * 50 for i in range(400))}]},
+                         {"event": "model", "message": {"role": "assistant", "content": "a"}},
+                         {"event": "bridge", "call": "end", "reason": "finished"}])
+        open(os.path.join(d, "run_7.jsonl"), "w").write("".join(json.dumps(r) + "\n" for r in recs))
+        open(os.path.join(d, "results.jsonl"), "a").write('{"run": 7, "ok": true, "reason": "success"}\n')
+        whole = subprocess.run([sys.executable, RUNS, "7", "--from", "1", "--to", "1", "--format", "full"], cwd=self.d, capture_output=True,
+                               text=True, env={**os.environ, "RUNS_STDOUT": "0:0"}).stdout.splitlines()
+        got, nxt, calls = [], {"run": [7], "from": 1, "to": 1, "format": "full"}, 0
+        while nxt:
+            rc, out, err = self.call(nxt)
+            self.assertEqual((rc, err), (0, ""))
+            self.assertLess(len(out), 8000)
+            ls = out.splitlines()
+            got += [l for l in ls if not l.startswith("[")]
+            m = __import__("re").search(r"the (?:rest|next): runs (\{.*?\})[;\]]", ls[-1])
+            nxt, calls = (json.loads(m.group(1)) if m else None), calls + 1
+            self.assertLess(calls, 9)
+        self.assertEqual(got, whole)
+        self.assertGreater(calls, 2)
+        rc, out, err = self.call({"run": [7], "event": "prompt", "grep": ["line"]})
+        self.assertRegex(out.splitlines()[-1], r'^\[lines 1-\d+ of 400 are shown; the next: runs \{"run": \[7\], "event": "prompt", "grep": \["line"\], "lines": \[\d+, 400\]\}; or narrow')
+        rc, out, err = self.call({"run": [7], "lines": [5]})
+        self.assertEqual((rc, err.splitlines()[0]), (2, 'runs: lines: Expected the first and the last line. Example: runs {"run": [6], "from": 40, "to": 40, "format": "full", "lines": [61, 120]}'))
+        rc, out, err = self.call({"run": [7], "lines": [50, 60]})
+        self.assertEqual((rc, err.splitlines()[0]), (2, "runs: lines 50-60: the output has 3 lines"))
 
     def test_one_run_as_a_number_and_one_pattern_as_a_string(self):
         self.assertEqual(self.call({"run": 6, "from": 40, "to": 40}), self.call({"run": [6], "from": 40, "to": 40}))
@@ -144,7 +178,7 @@ class ToolInSandbox(unittest.TestCase):
 
     def test_call_equals_command(self):
         self.assertEqual(self.out(RS.command({"run": [1], "from": 2, "to": 4})), self.out("runs 1 --from 2 --to 4").replace(
-            "runs 1 --from 2 --to 2 --format full", 'runs(run=[1], from=2, to=2, format="full")'))
+            "runs 1 --from 2 --to 2 --format full", 'runs {"run": [1], "from": 2, "to": 2, "format": "full"}'))
         self.assertEqual(self.out(RS.command({"grep": ["-c", "look"]})), self.out("runs grep -c look"))
         self.assertEqual(self.out(RS.command({"run": [1], "grep": ['"box"']})), '1 prompt user | Your task is to: find the "box".\n')
         self.assertEqual(self.out(RS.command({"run": [1], "grep": ["it's"]})), self.out("runs 1 grep \"it's\""))

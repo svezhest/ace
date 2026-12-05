@@ -206,8 +206,9 @@ def main():
             if not calls:
                 st["no_call"] += 1
                 no_call_run += 1
-                note = "Your reply contained no tool call. Call submit for a failure you found, or call finish."
-                rec["format_fail"] = "none"
+                cut = r["finish_reason"] == "length"
+                note = M.CUT_REPLY if cut else "Your reply contained no tool call. Call submit for a failure you found, or call finish."
+                rec["format_fail"] = "cut" if cut else "none"
                 rec["note"] = note
                 messages.append({"role": "user", "content": note})
                 w(rec)
@@ -220,9 +221,15 @@ def main():
                 res = {"name": name, "arguments": raw}
                 finished = False
                 try:
+                    if r["finish_reason"] == "length" and c is amsg["tool_calls"][-1]:
+                        raise EOFError          # ответ оборван по длине: вызов не исполняется
                     args = json.loads(raw) if raw else {}
                     if not isinstance(args, dict):
                         raise ValueError("arguments must be a JSON object")
+                except EOFError:
+                    st["bad_call"] += 1
+                    res["format_fail"] = "cut"
+                    out = M.CUT_CALL
                 except Exception as e:  # noqa: BLE001
                     st["bad_call"] += 1
                     res["format_fail"] = "bad_json"

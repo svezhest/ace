@@ -64,7 +64,7 @@ RUNS_LINE
 # Examples
 - The place the colleague names, with the whole text:
   EX1
-- Which failed runs contain a line in the model's replies, with counts. The prompt of every run holds the same instructions and examples, so a text from the prompt is found in every run; event="model" (or env, harness) leaves the prompt out:
+- Which failed runs contain a line in the model's replies, with counts. The prompt of every run holds the same instructions and examples, so a text from the prompt is found in every run; "event": "model" (or env, harness) leaves the prompt out:
   EX2
 - The same over the passed runs:
   EX3

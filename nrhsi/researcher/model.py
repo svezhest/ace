@@ -37,6 +37,13 @@ def est_tokens(text):
     return int(len(text) / 3.0) + 8
 
 
+# 06.12 (автор, на отбивку «bash needs a 'command' string» после обрыва ответа по длине: «чееее??? Сказать про обрезку? ---
+# даа конечно»): ответ оборван по длине (finish_reason == "length") — последний вызов в нём не исполняется (он оборван
+# или за ним оборван текст — по разобранному вызову не отличить), модели говорится об обрезке. Тексты — одни у всех ролей.
+CUT_CALL = ("Error: your reply was cut off at the output length limit; this call, the last one in it, may be incomplete "
+            "and was not run. Make the call again, in a shorter reply.")
+CUT_REPLY = "Your reply was cut off at the output length limit before any tool call. Reply shorter and call a tool."
+
 API_RETRIES = 2          # v3c: повторы при битом ответе API ({}, пустые choices, нет message)
 API_RETRY_SEC = 5
 

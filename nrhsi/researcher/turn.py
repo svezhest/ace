@@ -68,8 +68,9 @@ def reply(run, r, est, dt):
     run.rejected_now = run.accepted_now = 0
     if not calls:
         end = _no_call(run, r, rec)
-    for c in amsg.get("tool_calls", []):
-        finished = _tool_call(run, c, r["content"], rec)
+    cs = amsg.get("tool_calls", [])
+    for j, c in enumerate(cs):
+        finished = _tool_call(run, c, r["content"], rec, cut=r["finish_reason"] == "length" and j == len(cs) - 1)
         if finished:
             break
     if calls:
@@ -82,8 +83,8 @@ def _no_call(run, r, rec):
     st = run.st
     st["no_call"] += 1
     txt = r["content"] or ""
-    kind = "malformed" if (r["bad"] or "<tool_call>" in txt or "<function=" in txt) else "none"
-    note = ("Your reply contained a tool call the system could not parse. Call a tool again using the "
+    kind = "cut" if r["finish_reason"] == "length" else "malformed" if (r["bad"] or "<tool_call>" in txt or "<function=" in txt) else "none"
+    note = (M.CUT_REPLY if kind == "cut" else "Your reply contained a tool call the system could not parse. Call a tool again using the "
             "tool-calling format." if kind == "malformed" else
             "Your reply contained no tool call. Continue with bash, record findings with report, or call finish."
             if not run.final_left else "Your reply contained no tool call. Call report for each supported finding, then finish.")
@@ -95,13 +96,18 @@ def _no_call(run, r, rec):
     return None
 
 
-def _tool_call(run, c, said, rec):
+def _tool_call(run, c, said, rec, cut=False):
     """Один вызов: исполнение, приписки, tool-сообщение в историю. -> finish ли."""
     st = run.st
     name_, raw = c["function"]["name"], c["function"]["arguments"]
     st["tool_calls"] += 1
     res = {"name": name_, "arguments": raw}
-    out, finished = TO.call(run, name_, raw, res, said)
+    if cut:          # ответ оборван по длине: вызов не исполняется
+        st["bad_call"] += 1
+        res["format_fail"] = "cut"
+        out, finished = M.CUT_CALL, False
+    else:
+        out, finished = TO.call(run, name_, raw, res, said)
     run.since_report += 1
     if C.REPEAT_STOP and not res.get("repeat") and not res.get("say_rejected"):
         run.repeat_run = 0

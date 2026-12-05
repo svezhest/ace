@@ -26,7 +26,7 @@ NL = "⏎"                                         # ⏎ — перевод ст
 ONE_W, MED_K, MED_W = 80, 15, 300
 KINDS = ("prompt", "model", "env", "harness", "bridge")
 FORMATS = ("oneline", "medium", "full", "json")
-OWN = ("--outcome", "--event", "--from", "--to", "--format")
+OWN = ("--outcome", "--event", "--from", "--to", "--format", "--lines")
 GREP_VALUE = set("ABCefm")                            # опции grep со значением
 # ---------- описание программы — одно на всё (автор 06.12: «сам код был в одном месте, и из этого же места генерировалась
 # спека для help и для тул коллов. так мы защитимся от ошибок при копировании»): отсюда --help, README ролей (readme),
@@ -56,6 +56,8 @@ PARAMS = (
                                   "lines of logs/run_N.jsonl as they are."),
     ("grep", "array[str]", "grep", "Search the text of the selected events with grep: its arguments, the pattern last. "
                                    "With -c — a count for each run."),
+    ("lines", "array[int]", "--lines", "Only these lines of the output: the first and the last one. For reading on "
+                                       "when the output did not fit: the note under a cut output gives the numbers."),
 )
 # примеры: аргументы вызова и пояснение; печатаются командой (help, README) и вызовом инструмента (его описание)
 EXAMPLES = (
@@ -68,6 +70,7 @@ EXAMPLES = (
     ({"run": [6], "event": "model,harness"}, "only these kinds of events (-KIND leaves a kind out)"),
     ({"run": [6], "grep": ["-i", "error"]}, "grep over the whole text of run 6"),
     ({"outcome": "failed", "event": "env", "grep": ["-c", "error"]}, "a count for each failed run"),
+    ({"run": [6], "from": 40, "to": 40, "format": "full", "lines": [61, 120]}, "lines 61-120 of the text of event 40"),
 )
 _TOOL = {"type": "function", "function": {"name": "run_tool", "description": "Run one of the tools of the task.", "parameters": {
     "type": "object", "properties": {"name": {"type": "string"}, "args": {"type": "object"}}, "required": ["name", "args"]}}}
@@ -111,12 +114,20 @@ def cli_line(a):
         g = [str(x) for x in a["grep"]]
         out += ["grep"] + [_q(x) for x in g[:-1]] + [_q(g[-1], always=True)]
     out += [f"--{k} {_q(str(a[k]))}" for k in ("event", "format") if k in a]
+    if "lines" in a:
+        out.append("--lines " + "-".join(str(x) for x in _pair(a["lines"])))
     return " ".join(out)
 
 
 def call_line(a):
-    """Аргументы вызова -> вызов инструмента, как его пишут в промптах: runs(run=[6], from=40)."""
-    return "runs(" + ", ".join(f"{k}={json.dumps(a[k], ensure_ascii=False)}" for k, *_ in PARAMS if k in a) + ")"
+    """Аргументы вызова -> вызов инструмента: имя и аргументы объектом JSON, как модель их и шлёт (автор 06.12: «давай
+    сразу переведи в json вид» — на вид runs(outcome="failed") 9B в первом же ходе вписала outcome="failed" в имя параметра)."""
+    return "runs " + json.dumps({k: _pair(a[k]) if k == "lines" else a[k] for k, *_ in PARAMS if k in a}, ensure_ascii=False)
+
+
+def _pair(v):
+    """lines: "61-120" или [61, 120] -> [61, 120]."""
+    return [int(x) for x in v.split("-")] if isinstance(v, str) else list(v)
 
 
 def cmd(runs=(), **o):
@@ -126,8 +137,8 @@ def cmd(runs=(), **o):
         for k in ("from", "to"):
             if k in a and re.fullmatch(r"-?\d+", str(a[k])):
                 a[k] = int(a[k])
-    if runs:
-        a["run"] = [int(r) for r in runs]
+    if runs or a.get("run"):
+        a["run"] = [int(r) for r in (runs or a["run"])]
     return call_line(a) if FORM == "call" else cli_line(a)
 
 
@@ -138,8 +149,9 @@ def opt(name):
 
 def help_text():
     w = max(len(cli_line(a)) for a, _ in EXAMPLES) + 4
+    arg = {"int": " N", "array[int]": " A-B"}
     return ("runs — the runs recorded in logs/, event by event (an event = one line of logs/run_N.jsonl, \"n\" is its number)\n"
-            "options:\n" + "".join(f"  {(c if c != 'grep' else 'grep ARGS') + (' N' if t == 'int' else ' V' if c.startswith('--') else ''):<16}{d}\n"
+            "options:\n" + "".join(f"  {(c if c != 'grep' else 'grep ARGS') + (arg.get(t, ' V') if c.startswith('--') else ''):<16}{d}\n"
                                    for _, t, c, d in PARAMS)
             + "examples:\n" + "".join(f"  {cli_line(a):<{w}}{note}\n" for a, note in EXAMPLES))
 
@@ -202,6 +214,10 @@ def argv_of(a):
     for k in ("outcome", "from", "to", "event", "format"):
         if k in a:
             argv += [f"--{k}", str(a[k])]
+    if "lines" in a:
+        if len(a["lines"]) != 2:
+            raise Err(f"lines: Expected the first and the last line. Example: {call_line(EXAMPLES[9][0])}")
+        argv += ["--lines", f"{a['lines'][0]}-{a['lines'][1]}"]
     return argv, ([str(x) for x in a["grep"]] if "grep" in a else None)
 
 
@@ -479,7 +495,7 @@ def run_grep(gargs, text):
     return p.returncode, p.stdout, p.stderr
 
 
-def do_grep(logs, sel, o, gargs, F, direct):
+def do_grep(logs, sel, o, gargs, F, direct, runs=()):
     many = len(sel) != 1
     count = grep_flag(gargs, "c", ("--count",))
     names = grep_flag(gargs, "l", ("--files-with-matches",)) or grep_flag(gargs, "L", ("--files-without-match",))
@@ -522,8 +538,9 @@ def do_grep(logs, sel, o, gargs, F, direct):
             size += len(out[k]) + 1
             k += 1
         if k < len(out):
-            out = out[:k] + [f"[{len(out) - k} more lines are not shown; narrow the search with a run number, {opt('--event')} "
-                             f"or {opt('--from')}/{opt('--to')}, or count with grep -c]"]
+            out = out[:k] + [f"[lines 1-{k} of {len(out)} are shown; the next: "
+                             f"{cmd(runs, **{**o, 'grep': gargs, 'lines': [k + 1, len(out)]})}; or narrow the search with "
+                             f"a run number, {opt('--event')} or {opt('--from')}/{opt('--to')}, or count with grep -c]"]
         if not out:
             what = ", ".join(f"{a[2:]} {b}" for a, b in o.items() if a != "--format")
             sys.stderr.write(f"[no matches; searched {len(sel)} run{'s' if many else ''}" + (f", {what}" if what else "") + "]\n")
@@ -576,10 +593,10 @@ def do_show(logs, sel, o, F, direct):
                     while sum(len(x) + 1 for x in ls[:k2 + 1]) < PAGE:
                         k2 += 1
                     print("\n".join(ls[:k2]))
-                    print(f"[event {n} of run {r['run']}: lines 1-{k2} of {len(ls)} are shown; the rest" +
-                          (", in bash" if FORM == "call" else "") + f": runs {r['run']} "
-                          f"--from {n} --to {n} --format {F} | sed -n '{k2 + 1},{len(ls)}p'" +
-                          ("; a shorter view: --format medium" if F == "full" else "") + after + "]")
+                    print(f"[event {n} of run {r['run']}: lines 1-{k2} of {len(ls)} are shown; the rest: " +
+                          (cmd([r['run']], **{"from": n, "to": n, "format": F, "lines": [k2 + 1, len(ls)]}) if FORM == "call"
+                           else f"runs {r['run']} --from {n} --to {n} --format {F} | sed -n '{k2 + 1},{len(ls)}p'") +
+                          (f"; a shorter view: {opt('--format')} medium" if F == "full" else "") + after + "]")
                 else:
                     hint(F, *last)
                     left = [str(x["run"]) for x in sel[ri + 1:]]
@@ -635,20 +652,54 @@ def main(argv):
     F = o.get("--format", "oneline" if direct else "full")
     if F not in FORMATS:
         raise Err(f"{opt('--format')} {F}: the formats are {', '.join(FORMATS)}")
-    if gargs is not None:
-        return do_grep(logs, sel, o, gargs, F, direct)
-    if not runs and not any(k in o for k in ("--event", "--from", "--to")):
-        do_list(sel, logs, F, direct)
+    def work(direct):
+        if gargs is not None:
+            return do_grep(logs, sel, o, gargs, F, direct, runs)
+        if not runs and not any(k in o for k in ("--event", "--from", "--to")):
+            do_list(sel, logs, F, direct)
+            return 0
+        do_show(logs, sel, o, F, direct)
         return 0
-    do_show(logs, sel, o, F, direct)
-    return 0
+
+    if "--lines" not in o:
+        return work(direct)
+    # --lines A-B: строки A..B того, что этот же вызов печатает целиком (без шапки и страниц), — чтение дальше
+    m = re.fullmatch(r"(\d+)-(\d+)", o["--lines"])
+    if not m or not 1 <= int(m.group(1)) <= int(m.group(2)):
+        raise Err(f"{opt('--lines')} {o['--lines']}: Expected the first and the last line, e.g. {cmd(**{k: v for k, v in EXAMPLES[9][0].items()})}")
+    a, b = int(m.group(1)), int(m.group(2))
+    o = {k: v for k, v in o.items() if k != "--lines"}
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = work(False)
+    every = buf.getvalue().split("\n")
+    every = every[:-1] if every and every[-1] == "" else every
+    part = every[a - 1:b]
+    if not part:
+        raise Err(f"{opt('--lines')} {a}-{b}: the output has {len(every)} lines")
+    k = len(part)
+    if direct:
+        size, k = 0, 0
+        while k < len(part) and size + len(part[k]) + 1 <= PAGE:
+            size += len(part[k]) + 1
+            k += 1
+        k = max(k, 1)
+    sys.stdout.write("\n".join(l[:PAGE] for l in part[:k]) + "\n")
+    if k < len(part):
+        print(f"[lines {a}-{a + k - 1} of {len(every)} are shown; the next: "
+              f"{cmd(runs, **{**o, 'format': F, 'grep': gargs, 'lines': [a + k, a + len(part) - 1]})}]")
+    elif direct and a + k - 1 < len(every):
+        print(f"[lines {a}-{a + k - 1} of {len(every)} are shown]")
+    return rc
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
     except Err as e:
-        ex = "    ".join(cmd(**{("runs" if k == "run" else k): v for k, v in EXAMPLES[i][0].items()}) for i in (0, 3, 7))
+        ex = "    ".join(cmd(**EXAMPLES[i][0]) for i in (0, 3, 7))
         sys.stderr.write(f"runs: {e}\nexamples: {ex}" + ("" if FORM == "call" else "    runs --help") + "\n")
         sys.exit(2)
     except BrokenPipeError:
