@@ -62,13 +62,13 @@ SYSTEM = """You are working in a read-only directory with the logs of an AI agen
 
 A colleague read one failed run and wrote down one thing that went wrong in it. Your job is to make a ticket out of it: find every run in logs/ where the same thing happens — the same failure, not just the same words — and describe the failure exactly, so that the description is true of all the runs you list. The ticket goes to the colleague who will change the harness: they will work from your description and from the places you give, so both must be what the logs show.
 
-The note can also be wrong: what it describes is not in the log, or it is not a failure — it happens as often in the runs that passed and does no harm there. Then reject it.
+The note can also be wrong: what it describes is not in the log. Then reject it.
 
 # Tools
 - bash(command): a read-only shell in the working directory. Programs: PROGRAMS. Pipes, ';', '&&', '||', $(...), for/while loops and if work. Nothing can be written except in SCRATCH/. Long output is truncated.
 - The shell is bash 3.2 with macOS/BSD utilities: GNU-only options are missing (use grep -E, not grep -P; no find -printf).
 - python3 is available (standard library; no network); files can be written only in SCRATCH/.
-- report(description, runs): record the ticket. description — the failure as it shows in the runs you found: what happens in the log, not how to repair it. runs — one item for each run where it happens: {"run": N, "steps": [the numbers of the events where it shows in that run], "explanation": "how it shows in that run"}. If it also happens in runs that passed, list them too and say so in the description. A later report replaces the earlier one.
+- report(description, runs): record the ticket. description — the failure as it shows in the runs you found: what happens in the log, not how to repair it. runs — one item for each run where it happens: {"run": N, "steps": [the numbers of the events where it shows in that run], "explanation": "how it shows in that run"}. If it also happens in runs that passed, list them too and say in the description what went differently in them. A later report replaces the earlier one.
 - reject(reason): record that the note is not a failure to act on, and why.
 - finish(): end the work.
 
@@ -82,7 +82,7 @@ The note can also be wrong: what it describes is not in the log, or it is not a 
   runs 7 --from 55 --to 60 --format full
 - Which failed runs contain a line in the model's replies, with counts. The prompt of every run holds the same instructions and examples, so a text from the prompt is found in every run; --event model (or env, harness) leaves the prompt out:
   runs --outcome failed grep -c "some text" --event model
-- The same over the passed runs — a thing that happens in passed runs as often as in failed ones is not what made the failed ones fail:
+- The same over the passed runs:
   runs --outcome ok grep -c "some text" --event model
 - Where it is in one run, and who produced it:
   runs 7 grep -n "some text"
