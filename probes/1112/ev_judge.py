@@ -36,11 +36,18 @@ def call(prof, system, user, seed):
         return json.load(r)
 
 
-def parse(text):
+def strip_think(text):
+    """Текст без рассуждения. 05.12 (тест e08): рассуждение, оборванное лимитом, приходит без «</think>» — его хвост не
+    ответ (в EV42 такой ответ 1 из 624); раньше срезался только закрытый блок, и «Verdict: Ok» брался из рассуждения."""
     t = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    return re.sub(r"<think>.*\Z", "", t, flags=re.S)
+
+
+def parse(text):
+    t = strip_think(text)
     # 17.11 (EV28): 9B T пишет и «## Verdict\nOk» — двоеточие необязательно, значение может стоять со следующей строки
     # 29.11 (BR8): эхо формы ответа «Verdict: Ok or Failed» — не вердикт (на EV42 так взяты 2 ответа без вердикта)
-    v = re.findall(r"Verdict\**\s*:?\s*\**\s*(Ok|OK|Failed|FAILED)\b(?!\s*(?:or|/)\s*(?:Ok|OK|Failed|FAILED))", t)
+    v = re.findall(r"Verdict\**\s*:?\s*\**\s*(Ok|OK|Failed|FAILED)\b(?!\**\s*(?:or|/)\s*\**(?:Ok|OK|Failed|FAILED))", t)
     w = re.search(r"Where:\s*\**\s*run\s*(\d+)[^\n]*?(?:call|step|event)\s*(\d+)", t, flags=re.I)
     return (v[-1].capitalize() if v else None), (w.group(1) if w else None), (int(w.group(2)) if w else None)
 

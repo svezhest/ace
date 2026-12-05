@@ -30,7 +30,8 @@ def finish(run):
     run.st["reviews"] = run.st.get("reviews", 0) + 1
     ok, text, rec = RV.review(run)
     run.w(rec)
-    run.st["review_ok"], run.st["reviewed_hash"] = ok, h
+    # 05.12: оценщик не ответил вовсе (rec["no_answer"]) — это не вердикт: тот же src/ можно отправить на check ещё раз
+    run.st["review_ok"], run.st["reviewed_hash"] = ok, (None if rec.get("no_answer") else h)
     return text, ok
 
 
