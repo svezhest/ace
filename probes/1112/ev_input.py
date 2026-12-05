@@ -85,7 +85,15 @@ Run N, event K: what happened at this place in the log, and whether it is part o
 Then:
 Where: run N, event K: the place in the replay that decides your verdict.
 Verdict: Ok or Failed"""
-PROMPTS["runs_v2"] = f"{_INTRO}\n\n{_GOAL_V2}\n\nYou get {_GIVEN_EVENTS}\n\n{_FORM_RUNS_EVENT}"
+# 05.12 (пробел из разбора тестов агента): прежнее вступление говорит, что наблюдение называет «what in the harness should
+# change», а писатель правил, «to do that». В тикете фильтратора починки нет — только что видно в логе и где.
+_OLD_OBS = ("A colleague studied the failed runs and wrote an observation: what went wrong in a run and what in the harness "
+            "should change. Another colleague then edited src/ to do that.")
+assert _INTRO.count(_OLD_OBS) == 1
+_INTRO_V2 = _INTRO.replace(_OLD_OBS, "A colleague studied the runs and wrote an observation: a problem that shows in the "
+                           "recorded runs, with the runs and events where it shows. Another colleague then edited src/ "
+                           "to fix it.")
+PROMPTS["runs_v2"] = f"{_INTRO_V2}\n\n{_GOAL_V2}\n\nYou get {_GIVEN_EVENTS}\n\n{_FORM_RUNS_EVENT}"
 # 05.12 (автор: «и то и то получилось со ступенями»): оценщик 9B — со ступенями EV42. Обе переписаны под события
 # (в EV42 они были в словах «step»; с входом в событиях не мерены):
 # EV39 — как читать события вокруг ответа модели; EV41 — сначала правило из наблюдения, потом сверка прогонов.
@@ -96,7 +104,7 @@ _LAYOUT_EVENTS = (" The events of a run go in the order of the log: a reply of t
 _RULE_FIRST = ("First write, in one sentence, what the observation says makes a place in a run part of the problem. "
                "Then check each run against it, using what the input shows. Then a")
 assert _FORM_RUNS_EVENT.startswith("Answer in this form.")
-PROMPTS["runs_v2_steps"] = (f"{_INTRO}\n\n{_GOAL_V2}\n\nYou get {_GIVEN_EVENTS}{_LAYOUT_EVENTS}\n\n"
+PROMPTS["runs_v2_steps"] = (f"{_INTRO_V2}\n\n{_GOAL_V2}\n\nYou get {_GIVEN_EVENTS}{_LAYOUT_EVENTS}\n\n"
                             f"{_RULE_FIRST}{_FORM_RUNS_EVENT[1:]}")
 PROMPTS["runs_w"] = f"{_INTRO}\n\n{_GOAL_V1}\n\nYou get {_GIVEN_BLOCKS.replace(_VERS, '')}\n\n{_FORM_RUNS}"
 # EV13 (автор 13.11): правку промпта смотрит отдельный оценщик — задача, промпт до и после; цель вместо запретов,
@@ -409,6 +417,12 @@ def _chars(work, run):
     return tot, before
 
 
+def _no_outcome(text):
+    """05.12 (автор: «previously ok -- сейчас misleading, убрать»; тест e01): текст расхождения от rerun.report_diff
+    начинается с «run N (failed): » — исход прогона во вход оценщика не идёт, номер прогона уже в заголовке блока."""
+    return re.sub(r"^run \d+ \([a-z]+\): ", "", text)
+
+
 def run_blocks_v2(bench, src, logs, work, state, sparse=None, before=6, after=3, j=None, named=None):
     """EV12 (автор 13.11): без таблицы прогонов; заголовок прогона — длина и место расхождения в знаках и шагах
     (исход «previously OK / NOT OK» убран 05.12: автор — «сейчас misleading»; с 05.12 место — номер события, события
@@ -439,7 +453,7 @@ def run_blocks_v2(bench, src, logs, work, state, sparse=None, before=6, after=3,
     # (без «run N (…):»); иначе — по блоку, как раньше. 20–30 одинаковых блоков нового не дают.
     lst = lambda d: (d["call"] - 1) if d["kind"] == "model" else (d["call"] or 0)
     first = [r for r in moved if lst(j["div"][r]) < 1]
-    same = {re.sub(r"^run \d+ \([a-z]+\): ", "", j["div"][r]["text"]) for r in first}
+    same = {_no_outcome(j["div"][r]["text"]) for r in first}
     if len(first) > 1 and len(same) == 1:
         out.append(f"### Runs {', '.join(first)}: they diverge before the model's first reply, all in the same way.\n"
                    + (f"Named in the observation: runs {', '.join(r for r in first if r in nm) or 'none'}. Not named "
@@ -458,7 +472,7 @@ def run_blocks_v2(bench, src, logs, work, state, sparse=None, before=6, after=3,
         k = last + 1
         if last < 1:
             out.append(f"### Run {r}{lab(r)}: {tot} chars, {total} events; now diverges before the model's first reply "
-                       f"(event {ev(1)}).\nDiff: {d['text']}")
+                       f"(event {ev(1)}).\nDiff: {_no_outcome(d['text'])}")
             continue
         at = bef[k - 1] if k - 1 < len(bef) else tot
         e_last = ev(k) - 1                                               # последнее событие до места
@@ -476,7 +490,7 @@ def run_blocks_v2(bench, src, logs, work, state, sparse=None, before=6, after=3,
                 blk.append("\n\n".join(render_events(work, r, a, b) for a, b in rng) + "\n")
         blk.append(render_events(work, r, e_from, e_last))
         blk.append("<-- Divergence point")
-        blk.append("Diff: " + d["text"])
+        blk.append("Diff: " + _no_outcome(d["text"]))
         aft = render_events(work, r, e_last + 1, ev(k + after) - 1)
         if aft:
             blk.append("Note: the previous run continued with the following events. They might not be the same now.")

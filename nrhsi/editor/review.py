@@ -74,11 +74,12 @@ def _ask9(prof, system, user, seed, follow):
     content — весь текст оценщика (с добором), calls — число вызовов."""
     msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     r = _chat9(prof, msgs, seed)
-    c = r["choices"][0]["message"].get("content") or ""
+    c = EJ.strip_think(r["choices"][0]["message"].get("content") or "")   # 05.12: оборванное рассуждение — не ответ
+    r["choices"][0]["message"]["content"] = c
     if EJ.parse(c)[0] is None:
         msgs += [{"role": "assistant", "content": c}, {"role": "user", "content": follow}]
         r2 = _chat9(prof, msgs, seed + 100)
-        c2 = r2["choices"][0]["message"].get("content") or ""
+        c2 = EJ.strip_think(r2["choices"][0]["message"].get("content") or "")
         r2["choices"][0]["message"]["content"] = (c.rstrip() + "\n" + c2.lstrip()) if c.strip() else c2
         r2["calls"] = 2
         return r2
@@ -149,22 +150,47 @@ def review(run):
         d = os.path.join(ROOT, "runs", "review_in", os.path.basename(run.root)); os.makedirs(d, exist_ok=True)
         open(os.path.join(d, f"{run.st['tool_calls']}_{name}.txt"), "w").write(user)
         t0 = time.time()
-        r = (_haiku(EI.PROMPTS[prompt], user) if STAND == "haiku" else
-             _ask9(prof, EI.PROMPTS[prompt], user, 1, ASK_VERDICT if name == "code" else ASK_VERDICT_TEXT))
+        ask = ASK_VERDICT if name == "code" else ASK_VERDICT_TEXT
+        r = _haiku(EI.PROMPTS[prompt], user) if STAND == "haiku" else _ask9(prof, EI.PROMPTS[prompt], user, 1, ask)
         content = r["choices"][0]["message"].get("content") or ""
         v = EJ.parse(content)[0]
+        if v is None and STAND != "haiku":
+            # 05.12 (тест e07): вердикта нет и после добора (пустой ответ, обрыв по лимиту) — один повтор с другим зерном
+            calls = r.get("calls") or 0
+            r = _ask9(prof, EI.PROMPTS[prompt], user, 2, ask)
+            r["calls"] = calls + (r.get("calls") or 0)
+            content = r["choices"][0]["message"].get("content") or ""
+            v = EJ.parse(content)[0]
         rec["parts"].append({"part": name, "verdict": v, "sec": round(time.time() - t0, 1), "chars_in": len(user),
                              "content": content, "usage": r.get("usage"), "models": r.get("models"),
                              "calls": r.get("calls"), "prompt": prompt})
         if v != "Ok":
             bad.append((name, content))
+    if C.TICKET and all(p["verdict"] == "skip" for p in rec["parts"]):
+        # 05.12 (автор, тест e06: «должен быть отказ, тикет же не пустой… обе части пропуск не должны быть возможны по
+        # тикету»): правка не меняет ни один записанный прогон и не меняет то, что модель получает до первого шага
+        rs = sorted(named)
+        text = ("Replaying the recorded runs on the changed src/ shows no difference: every run goes exactly as in the "
+                "log, and what the model gets before its first step is the same as before the change. The observation "
+                f"names run{'' if len(rs) == 1 else 's'} {', '.join(map(str, rs))}: the change is expected to make a "
+                "difference there.")
+        rec["parts"] = [{"part": "code", "verdict": "Failed", "content": text, "no_difference": True}]
+        return False, ("The reviewer checked your change against the observation. It does not accept it yet.\n\n" + text +
+                       "\n\nChange src/ with edit, then call check again."), rec
     if not bad:
         return True, "Finished.", rec
     what = {"code": "the change to the code of the harness, with the recorded runs replayed on it",
             "prompt": "the change to what the model gets before its first step (the prompt)"}
     text = ["The reviewer checked your change against the observation. It does not accept it yet."]
+    silent = [name for name, content in bad if not content.strip()]
+    if silent and len(silent) == len(bad) and not any(p["verdict"] == "Failed" for p in rec["parts"]):
+        # 05.12 (тест e07): ответа нет вовсе — это не вердикт на правку; писатель может позвать check ещё раз
+        rec["no_answer"] = True
+        return False, ("The reviewer gave no answer on " + " and on ".join(what[n] for n in silent) + " this time. "
+                       "Call check again."), rec
     for name, content in bad:
-        text.append(f"The reviewer's answer on {what[name]}:\n{content.strip()}")
+        text.append(f"The reviewer's answer on {what[name]}:\n{content.strip()}" if content.strip() else
+                    f"The reviewer gave no answer on {what[name]} this time.")
     ok_parts = [p["part"] for p in rec["parts"] if p["verdict"] == "Ok"]
     if ok_parts:
         text.append("The reviewer accepted " + " and ".join(what[p] for p in ok_parts) + ".")
