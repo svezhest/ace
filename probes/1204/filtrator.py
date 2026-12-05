@@ -147,17 +147,25 @@ V.steps_text = lambda root, tids: {}          # выжимка шагов (runs 
 
 
 # --- тикет и отказ ---
+MISSING = "Missing required argument: "
+
+
 def _got(x):
     t = {str: "str", int: "int", float: "float", list: "array", dict: "object", bool: "bool", type(None): "null"}.get(type(x), type(x).__name__)
-    return f"{t} {json.dumps(x, ensure_ascii=False)[:60]}"
+    return "null" if x is None else f"{t} {json.dumps(x, ensure_ascii=False)[:60]}"
 
 
 def ticket_errors(args, root):
     rows = {r["run"]: r for r in map(json.loads, open(f"{root}/logs/results.jsonl"))}
     errs = []
     d, rs = args.get("description"), args.get("runs")
-    if not isinstance(d, str) or not d.strip():
+    if "description" not in args:       # автор 05.12: «got: null null» не говорило, что аргумента нет (f_35_6, три вызова)
+        errs.append(MISSING + "description")
+    elif not isinstance(d, str) or not d.strip():
         errs.append(f"description: expected a non-empty string, got: {_got(d)}")
+    if "runs" not in args:
+        errs.append(MISSING + "runs")
+        return errs
     if not isinstance(rs, list) or not rs:
         errs.append(f"runs: expected a non-empty array of objects, got: {_got(rs)}")
         return errs
@@ -167,7 +175,9 @@ def ticket_errors(args, root):
             errs.append(f"runs[{i}]: expected an object with run, steps, explanation, got: {_got(it)}")
             continue
         n, ss, ex = it.get("run"), it.get("steps"), it.get("explanation")
-        if isinstance(n, bool) or not isinstance(n, int):
+        if "run" not in it:
+            errs.append(f"{MISSING}runs[{i}].run")
+        elif isinstance(n, bool) or not isinstance(n, int):
             errs.append(f"runs[{i}].run: expected an integer, got: {_got(n)}")
         elif n not in rows:
             errs.append(f"runs[{i}].run: no run {n} in logs/ (runs: {', '.join(map(str, sorted(rows)))})")
@@ -176,13 +186,17 @@ def ticket_errors(args, root):
         else:
             seen.add(n)
             k = sum(1 for _ in open(f"{root}/logs/run_{n}.jsonl"))
-            if not isinstance(ss, list) or not ss or any(isinstance(s, bool) or not isinstance(s, int) for s in ss):
+            if "steps" not in it:
+                errs.append(f"{MISSING}runs[{i}].steps")
+            elif not isinstance(ss, list) or not ss or any(isinstance(s, bool) or not isinstance(s, int) for s in ss):
                 errs.append(f"runs[{i}].steps: expected a non-empty array of integers, got: {_got(ss)}")
             else:
                 bad = [s for s in ss if not 1 <= s <= k]
                 if bad:
                     errs.append(f"runs[{i}].steps: run {n} has events 1-{k}, got: {bad[:5]}")
-        if not isinstance(ex, str) or not ex.strip():
+        if "explanation" not in it:
+            errs.append(f"{MISSING}runs[{i}].explanation")
+        elif not isinstance(ex, str) or not ex.strip():
             errs.append(f"runs[{i}].explanation: expected a non-empty string, got: {_got(ex)}")
     return errs
 
@@ -218,7 +232,8 @@ def _reject(run, args, res):
     if not isinstance(why, str) or not why.strip():
         run.st["bad_call"] += 1
         res["format_fail"] = "missing_arg"
-        return f"Error: reason: expected a non-empty string, got: {_got(why)}", False
+        return "Error: " + (MISSING + "reason" if "reason" not in args else
+                            f"reason: expected a non-empty string, got: {_got(why)}"), False
     run.reports.append({"reject": why.strip(), "step": run.st["tool_calls"], "final": bool(run.final_left)})
     run.accepted_now += 1
     res["recorded"] = len(run.reports)

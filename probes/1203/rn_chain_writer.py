@@ -61,7 +61,8 @@ SC.BASH_SCHEMA["function"]["description"] = _swap(
     "nothing can be written. git diff, git show and git log read the history of src/.")
 
 WHAT = {"code": "the change to the code of the harness, with the recorded runs replayed on it",
-        "prompt": "the change to what the model gets before its first step (the prompt)"}
+        "prompt": "the change to what the model gets before its first step (the prompt)",
+        "replay": "the change, with the recorded runs replayed on it"}   # 05.12: часть «replay» (перепрогон не кончился) роняла старт писателя k+1
 
 
 def last_verdict(log):
