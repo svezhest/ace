@@ -22,7 +22,7 @@ fcl() { c=$1 s=$2; tag=fc_${c}_s${s}
   echo "$(date +%H:%M:%S) $tag $(tail -n 1 $HF/$tag.out | cut -c1-260)"; }
 lanes() { cat > $H2/.jobs.$$; ( awk 'NR%2==1' $H2/.jobs.$$ | while read -r l; do eval "$l"; done ) & ( awk 'NR%2==0' $H2/.jobs.$$ | while read -r l; do eval "$l"; done ) & wait; rm -f $H2/.jobs.$$; }
 echo "$(date +%H:%M:%S) DR2: App r7"; for n in 4 6 7 12 18; do echo "drafter2 $P7 p7 $n"; done | lanes
-echo "$(date +%H:%M:%S) FC1: кластеры App r7"; for s in 1 2 3; do for c in a a2 b c; do echo "fcl $c $s"; done; done | lanes
+echo "$(date +%H:%M:%S) FC1: кластеры App r7"; for s in 1 2 3; do for c in a a2 b c m m2; do echo "fcl $c $s"; done; done | lanes
 echo "$(date +%H:%M:%S) DR2: App r1"; for n in 1 2 4 5 6 7 9 10 11 12 13 14 16 17 18; do echo "drafter2 $AR1 ar1 $n"; done | lanes
 echo "$(date +%H:%M:%S) night done"
 # отдать видеокарту, когда кончится и DD1
