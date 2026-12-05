@@ -290,3 +290,7 @@ wrong…». **Мои отступления от его слов:** «reports» 
 находке оговорки про большинство нет; фраза «If the logs do not show it, reject the notes» — моя, оставлена от прежнего
 отказа. Новое основание отказа — его: исправление поломки наверняка провалит удачный прогон. Модель с этим промптом не
 запускалась.
+
+**05.12 16:40, там же.** Автор, дословно: «в промпт фильтратора: can succed despite... that means that issue still needs to
+be fixed. Так понятнее». В обоих промптах «A run can succeed despite the problem — that is fine.» заменено на «A run can
+succeed despite the problem; that means the problem still needs to be fixed.»
