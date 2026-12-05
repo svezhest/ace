@@ -10,7 +10,7 @@ def enter_final(run, why):
             f"You have used all {C.STEP_BUDGET} tool calls." if why == "step budget" else
             "The context is almost full.")
     lint_ = LI.lint_changed(run.root)
-    run.note_user(f"{head} bash is no longer available. Edits are still applied, and finish still goes to the reviewer; "
+    run.note_user(f"{head} bash is no longer available. Edits are still applied, and check still goes to the reviewer; "
                   f"{C.FINAL_TURNS} turns remain, then the session ends." + (f"\n\n{lint_}" if lint_ else ""))
 
 
@@ -29,7 +29,7 @@ def after_turn(run, finished):
                 return f"finish: reviewer Ok at the end ({run.final_why})"
             run.final_left = C.FINAL_TURNS
             run.note_user(f"The turns ran out, so your change went to the reviewer.\n\n{text}\n\nbash is still not "
-                          f"available; {C.FINAL_TURNS} turns remain for edit and finish.")
+                          f"available; {C.FINAL_TURNS} turns remain for edit and check.")
     elif run.st["bash_calls"] >= C.BASH_LIMIT:
         enter_final(run, "bash limit")
     elif run.st["tool_calls"] >= C.STEP_BUDGET:

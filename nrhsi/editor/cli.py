@@ -19,8 +19,10 @@ def parse_args():
     src.add_argument("--input", help="тег сессии ревьювера в --rlogs: на вход идут её принятые report")
     src.add_argument("--input-text", help="файл с готовым текстом наблюдений: идёт на вход как есть")
     ap.add_argument("--rlogs", default=C.RLOGS, help="логи сессий ревьювера (для --input)")
-    ap.add_argument("--ticket", help="json тикета {change_expected, runs, keep}: ожидание ревьювера — абзац в наблюдении "
-                    "и проверка после каждой правки")
+    src.add_argument("--ticket", help="json тикета фильтратора {description, runs: [{run, steps, explanation}]}: его текст "
+                     "(inputs.ticket_text) — наблюдение и писателя, и оценщика")
+    ap.add_argument("--full-view", required=True, help="вид со всеми прогонами узла: на нём оценщик перепрогоняет правку "
+                    "(узел графа — сам --view)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--tag", required=True)
     ap.add_argument("--stand", default="default", help="профиль стенда (stands/<имя>.json): модель и генерация")
@@ -36,14 +38,20 @@ def main():
     C.REVIEW_OBS = a.input_text
     if a.ticket:
         C.TICKET = json.load(open(a.ticket))
-        assert C.TICKET["change_expected"] in ("prompt", "control", "any") and C.TICKET["runs"]
+        assert C.TICKET["description"].strip() and C.TICKET["runs"] and all(
+            isinstance(x["run"], int) and x["steps"] and x["explanation"].strip() for x in C.TICKET["runs"])
     if not a.view and a.bench not in C.VIEWS:
         raise SystemExit(f"--view is required: no default view for {a.bench}")
     if a.view:
         C.VIEWS[a.bench] = os.path.realpath(os.path.expanduser(a.view))
     view = C.VIEWS[a.bench]
+    C.BENCH = a.bench
+    C.FULL_VIEW = os.path.realpath(os.path.expanduser(a.full_view))
+    if not a.dry:
+        from . import review as RV
+        RV.full_and_work()       # 03.12: вида для оценщика нет — падать на старте, а не на каждом check
     system = P.system()
-    first = IN.first_user(text_path=a.input_text) if a.input_text else IN.first_user(IN.load_reports(a.input))
+    first = IN.first_user(text_path=a.input_text) if a.input_text or a.ticket else IN.first_user(IN.load_reports(a.input))
     if a.dry:
         print(system, "\n-----\n", first)
         return

@@ -222,7 +222,8 @@ def root_prelude(root):
             "elif [[ ${__A[0]} == /* ]]; then builtin cd \"${__A[@]}\"; "
             "elif (builtin cd \"${__A[@]}\" 2>/dev/null); then builtin cd \"$__R\"; else builtin cd \"${__A[@]}\"; fi; }\n"
             "command(){ if [[ $1 == -v || $1 == -V ]]; then shift; /usr/bin/which \"$@\"; else builtin command \"$@\"; fi; }\n"
-            + "\n".join(fns) + "\n")
+            + "\n".join(fns) + "\n"
+            + ('runs(){ command python3 "$NRHSI_SYS/runs" "$@"; }\n' if "runs" in C.ALLOWED else ""))
 
 
 def root_paths(text, root):
@@ -262,9 +263,21 @@ def run_bash(cmd, root, prof, info=None):
         env.update(PATH=f"{C.BIN}:/usr/bin:/bin", PYTHONDONTWRITEBYTECODE="1", RUNS_OUT_CHARS=str(C.OUT_CHARS), RUNS_FORMAT=C.RUNS_FORMAT)
     run = root_prelude(root) + (f"ulimit -f {C.SCRATCH_FILE_KB}\n" if C.SCRATCH else "") + run
     env.update(NRHSI_ROOT=root, PYTHONPATH=C.SITE, NRHSI_SYS=C.BIN, **bodies)
-    p = subprocess.Popen(["sandbox-exec", "-f", prof, "/bin/bash", "--noprofile", "--norc", "-c", run],
-                         cwd=root, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, env=env)
+    # 03.12 (RN): stdout команды — свой канал, его (dev, ino) — в RUNS_STDOUT: runs так отличает «вывод читает
+    # модель» (обзор, шапка, страница) от «вывод идёт дальше в конвейер» (весь текст, только строки)
+    rfd, wfd = os.pipe()
+    wst = os.fstat(wfd)
+    env["RUNS_STDOUT"] = f"{wst.st_dev}:{wst.st_ino}"
+    try:
+        p = subprocess.Popen(["sandbox-exec", "-f", prof, "/bin/bash", "--noprofile", "--norc", "-c", run],
+                             cwd=root, stdin=subprocess.DEVNULL,
+                             stdout=wfd, stderr=subprocess.PIPE, start_new_session=True, env=env)
+    except BaseException:
+        os.close(rfd)
+        raise
+    finally:
+        os.close(wfd)
+    p.stdout = os.fdopen(rfd, "rb", buffering=0)
     info["pid"] = p.pid
     out = er = b""
     capped = timed = False

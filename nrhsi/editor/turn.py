@@ -35,7 +35,13 @@ def ask(run):
 def account(run, r, est):
     """Учёт токенов по usage ответа."""
     st, u = run.st, r["usage"]
-    run.last_prompt = (u.get("prompt_tokens") or est) + (u.get("completion_tokens") or 0)
+    gen = u.get("completion_tokens") or 0
+    if r.get("reasoning") and not F.THINK_HISTORY:
+        # 19.11: рассуждение в историю не идёт — в следующий промпт оно не попадёт. Раньше оценка его считала, и
+        # ход с 16 тыс. рассуждения сдвигал сессию в финальные ходы раньше времени (EV31 01_h9t: промпт 50,8 тыс.)
+        rt = (u.get("completion_tokens_details") or {}).get("reasoning_tokens")
+        gen = max(0, gen - (rt if isinstance(rt, int) else F.est_tokens(r["reasoning"])))
+    run.last_prompt = (u.get("prompt_tokens") or est) + gen
     run.pending = 0
     st["max_prompt"] = max(st["max_prompt"], u.get("prompt_tokens") or 0)
     st["gen_tokens"] += u.get("completion_tokens") or 0
@@ -50,6 +56,9 @@ def record(run, r, dt):
            "tool_calls": [{"name": c["function"]["name"], "arguments": c["function"]["arguments"]}
                           for c in calls], "results": []}
     amsg = {"role": "assistant", "content": r["content"] or ""}
+    if F.THINK_HISTORY and r.get("reasoning"):
+        # 19.11: шаблон Ornith выводит рассуждение каждой прошлой реплики; без него модель видит пустой <think>
+        amsg["reasoning_content"] = r["reasoning"]
     if calls:
         amsg["tool_calls"] = [{"id": c["id"] or f"call_{st['turns']}_{j}", "type": "function",
                                "function": c["function"]} for j, c in enumerate(calls)]
@@ -66,7 +75,7 @@ def no_call(run, r, rec):
     run.w(rec)
     run.note_user("Your reply contained a tool call the system could not parse. Call a tool again using the "
                   "tool-calling format." if malformed else
-                  "Your reply contained no tool call. Continue with the tools; call finish when you are done.")
+                  "Your reply contained no tool call. Continue with the tools; call check when you have a change.")
     return "forced: too many replies without a tool call" if st["no_call"] >= C.MAX_NO_CALL else None
 
 

@@ -47,7 +47,7 @@ def parse(text):
     # 17.11 (EV28): 9B T пишет и «## Verdict\nOk» — двоеточие необязательно, значение может стоять со следующей строки
     # 29.11 (BR8): эхо формы ответа «Verdict: Ok or Failed» — не вердикт (на EV42 так взяты 2 ответа без вердикта)
     v = re.findall(r"Verdict\**\s*:?\s*\**\s*(Ok|OK|Failed|FAILED)\b(?!\s*(?:or|/)\s*(?:Ok|OK|Failed|FAILED))", t)
-    w = re.search(r"Where:\s*\**\s*run\s*(\d+)[^\n]*?(?:call|step)\s*(\d+)", t, flags=re.I)
+    w = re.search(r"Where:\s*\**\s*run\s*(\d+)[^\n]*?(?:call|step|event)\s*(\d+)", t, flags=re.I)
     return (v[-1].capitalize() if v else None), (w.group(1) if w else None), (int(w.group(2)) if w else None)
 
 

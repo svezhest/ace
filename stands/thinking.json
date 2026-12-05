@@ -8,16 +8,19 @@
     "count": 1,
     "env": {
       "QWEN_MODEL": "../../weights/ornith15-9b-mlx-8bit",
-      "QWEN_KV_BITS": "0",
+      "QWEN_KV_BITS": "8",
       "QWEN_MAX_CONTEXT": "131072",
       "QWEN_PRESENCE_PENALTY": "0",
       "QWEN_PROMPT_CACHE": "1",
       "QWEN_PROMPT_CACHE_GB": "4",
       "QWEN_PROMPT_CACHE_REPLY": "0",
       "QWEN_BATCH_RESERVE_TOKENS": "1024",
-      "QWEN_PROMPT_CACHE_DISK": "/Users/user/.cache/qwen-pcdisk",
+      "QWEN_PROMPT_CACHE_DISK": "/Users/user/.cache/qwen-pcdisk-q8",
       "QWEN_MAX_BATCH": "16",
-      "QWEN_BATCH_INVARIANT": "1"
+      "QWEN_WIRED_LIMIT_GB": "21",
+      "QWEN_CACHE_LIMIT_GB": "1",
+      "QWEN_DRAFT_DFLASH": "none",
+      "QWEN_DRAFT_MTP": "none"
     }
   },
   "gateways": {
@@ -56,8 +59,8 @@
   "agent": {
     "gateway": "think",
     "temperature": 0.6,
-    "max_tokens": 4096,
+    "max_tokens": 20480,
     "thinking": true,
-    "think_budget": 2048
+    "think_budget": 16384
   }
 }

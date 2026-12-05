@@ -64,7 +64,40 @@ assert _VERS in _GIVEN_BLOCKS
 # EV12 (автор 13.11): шаги зовутся Step, без таблицы прогонов; форма ответа — «step K»
 _FORM_RUNS_STEP = _FORM_RUNS.replace("Run N, model call K:", "Run N, step K:").replace("Where: run N, model call K:", "Where: run N, step K:")
 assert _FORM_RUNS_STEP.count("step K") == 2
-PROMPTS["runs_v2"] = f"{_INTRO}\n\n{_GOAL_V1}\n\nYou get {_GIVEN_BLOCKS.replace(_VERS, '')}\n\n{_FORM_RUNS_STEP}"
+# 05.12 (автор): «дифф ожидать и в failed и в ok, и только в тех что в тикете» — цель по прогонам наблюдения, не по исходу
+_GOAL_V2 = ("Your goal is to say whether the edit is right: whether, in the recorded runs, it changes what the harness "
+            "does at the problem the observation describes, in the runs the observation names, and leaves every other "
+            "run exactly as in the log.")
+# 05.12 (автор): «тикет и оценщик и писатель должны оперировать в одном поле событий/шагов; для этого унифицированный
+# ран» — место называется номером события, события печатает программа runs (как у писателя и в тикете)
+_STEPS_GIVEN = ("you also get the steps of the log just before that place and just after it (after it, the log shows "
+                "what the model did with the original harness).")
+assert _STEPS_GIVEN in _GIVEN_BLOCKS
+_GIVEN_EVENTS = _GIVEN_BLOCKS.replace(_VERS, "").replace(_STEPS_GIVEN, (
+    "you also get the events of the log just before that place and just after it (after it, the log shows what the "
+    "model did with the original harness). The events are printed by the program runs, which the colleagues also "
+    "use: every line of a run's log is an event, and its number is the number of the line. The kind of an event says "
+    "who produced it: prompt — what the model was given before its first reply; model — a reply of the model; env — "
+    "the environment's answer, as the model received it; harness — a message the harness added; bridge — a record "
+    "of a call between the harness and the environment, which the model does not see."))
+_FORM_RUNS_EVENT = """Answer in this form. First, one line for each run that goes differently, in the order of the replay:
+Run N, event K: what happened at this place in the log, and whether it is part of the problem the observation describes or a place that was fine.
+Then:
+Where: run N, event K: the place in the replay that decides your verdict.
+Verdict: Ok or Failed"""
+PROMPTS["runs_v2"] = f"{_INTRO}\n\n{_GOAL_V2}\n\nYou get {_GIVEN_EVENTS}\n\n{_FORM_RUNS_EVENT}"
+# 05.12 (автор: «и то и то получилось со ступенями»): оценщик 9B — со ступенями EV42. Обе переписаны под события
+# (в EV42 они были в словах «step»; с входом в событиях не мерены):
+# EV39 — как читать события вокруг ответа модели; EV41 — сначала правило из наблюдения, потом сверка прогонов.
+_LAYOUT_EVENTS = (" The events of a run go in the order of the log: a reply of the model (model) is followed by the "
+                  "call it led to (bridge) and by what came back to the model (env, harness); so what the model had "
+                  "in front of it when it wrote a reply is the events before that reply, and the events after it, up "
+                  "to the next reply of the model, are the answer to it.")
+_RULE_FIRST = ("First write, in one sentence, what the observation says makes a place in a run part of the problem. "
+               "Then check each run against it, using what the input shows. Then a")
+assert _FORM_RUNS_EVENT.startswith("Answer in this form.")
+PROMPTS["runs_v2_steps"] = (f"{_INTRO}\n\n{_GOAL_V2}\n\nYou get {_GIVEN_EVENTS}{_LAYOUT_EVENTS}\n\n"
+                            f"{_RULE_FIRST}{_FORM_RUNS_EVENT[1:]}")
 PROMPTS["runs_w"] = f"{_INTRO}\n\n{_GOAL_V1}\n\nYou get {_GIVEN_BLOCKS.replace(_VERS, '')}\n\n{_FORM_RUNS}"
 # EV13 (автор 13.11): правку промпта смотрит отдельный оценщик — задача, промпт до и после; цель вместо запретов,
 # без условия конкретной задачи
@@ -80,6 +113,12 @@ Answer in this form. First, one line for each new or changed passage of the prom
 Then:
 Verdict: Ok or Failed"""
 assert _GOAL_V1 in SYSTEM
+# 05.12 (автор: «на промпт думаю взять ев19б»): форма EV19b — сначала выписать детали задачи из наблюдения
+_FORM_PROMPT = "Answer in this form. First, one line for each new or changed passage"
+assert PROMPTS["prompt_edit"].count(_FORM_PROMPT) == 1
+PROMPTS["prompt_edit_details"] = PROMPTS["prompt_edit"].replace(
+    _FORM_PROMPT, "Answer in this form. First, the details of the particular task from the observation: its names, "
+    "values and condition, one line each. Then one line for each new or changed passage")
 
 
 def steps_text(work, run, call, before=6):
@@ -327,6 +366,34 @@ def render_raw(work, run, a, b, full_from=None):
     return "\n".join(out)
 
 
+RUNS_BIN = os.path.join(ROOT, "nrhsi", "bin", "runs")
+
+
+def _runs_bin():
+    """Программа runs (события) как модуль: та же нумерация и тот же вид события, что у писателя и фильтратора."""
+    import importlib.machinery, importlib.util
+    ld = importlib.machinery.SourceFileLoader("runs_events", RUNS_BIN)
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader("runs_events", ld))
+    ld.exec_module(m)
+    return m
+
+
+def _model_events(work, run):
+    """-> (номера событий-ответов модели по порядку, всего событий в прогоне)."""
+    evs, total, _ = _runs_bin().events(os.path.join(work, "logs"), run)
+    return [e[0] for e in evs if e[1] == "model"], total
+
+
+def render_events(work, run, a, b):
+    """События a..b прогона — ровно как их печатает `runs N --from a --to b --format medium`."""
+    if a > b:
+        return ""
+    R = _runs_bin()
+    evs, total, _ = R.events(os.path.join(work, "logs"), run)
+    evs = R.select(evs, total, {"--from": str(a), "--to": str(b)})
+    return "\n".join(l for e in evs for l in R.fmt(run, e, "medium", False)).rstrip("\n")
+
+
 def _chars(work, run):
     """Знаков в сообщениях прогона: всего и до каждого вызова модели (список, индекс k−1 — до вызова k)."""
     R = _runs_mod(work)
@@ -342,8 +409,11 @@ def _chars(work, run):
     return tot, before
 
 
-def run_blocks_v2(bench, src, logs, work, state, sparse=None, before=6, after=3, j=None):
-    """EV12 (автор 13.11): без таблицы прогонов; заголовок прогона — исход, длина и место расхождения в знаках и шагах;
+def run_blocks_v2(bench, src, logs, work, state, sparse=None, before=6, after=3, j=None, named=None):
+    """EV12 (автор 13.11): без таблицы прогонов; заголовок прогона — длина и место расхождения в знаках и шагах
+    (исход «previously OK / NOT OK» убран 05.12: автор — «сейчас misleading»; с 05.12 место — номер события, события
+    печатает программа runs в режиме medium — одно поле с писателем и тикетом); named — прогоны тикета: заголовок
+    помечает прогон «named in the observation» / «not named in the observation», сводка называет те и другие;
     «Context:» — шаги до места; «<-- Divergence point»; «Diff:» — что харнесс делал в логе и что делает теперь;
     шаги лога после места с оговоркой, что теперь они могут быть другими."""
     j = j or events(bench, src, logs)
@@ -352,48 +422,64 @@ def run_blocks_v2(bench, src, logs, work, state, sparse=None, before=6, after=3,
     out = [f"{len(runs)} runs replayed with the edited src/. {len(moved)} go differently from the log: runs "
            f"{', '.join(moved) or 'none'}. The other {len(runs) - len(moved)} go exactly as in the log. Each run is "
            "replayed up to the first place where the edited harness does something different from the log."]
+    lab = lambda r: ""
+    if named is not None:
+        nm = {str(x) for x in named}
+        lab = lambda r: " (named in the observation)" if r in nm else " (not named in the observation)"
+        ins, outs = [r for r in moved if r in nm], [r for r in moved if r not in nm]
+        same_ = sorted(nm - set(moved), key=int)
+        if moved:
+            out[0] += (f" Of the runs that go differently, the observation names runs {', '.join(ins)}; it does not "
+                       f"name runs {', '.join(outs)}." if ins and outs else
+                       " The observation names all of the runs that go differently." if ins else
+                       " The observation names none of the runs that go differently.")
+        if same_:
+            out[0] += f" Runs {', '.join(same_)}, which the observation names, go exactly as in the log."
     # EV13: прогоны, расходящиеся до шага 1 (правка промпта), — одним разделом, если текст расхождения у всех один
     # (без «run N (…):»); иначе — по блоку, как раньше. 20–30 одинаковых блоков нового не дают.
     lst = lambda d: (d["call"] - 1) if d["kind"] == "model" else (d["call"] or 0)
     first = [r for r in moved if lst(j["div"][r]) < 1]
     same = {re.sub(r"^run \d+ \([a-z]+\): ", "", j["div"][r]["text"]) for r in first}
     if len(first) > 1 and len(same) == 1:
-        okr = [r for r in first if j["ok"][r]]
-        bad = [r for r in first if not j["ok"][r]]
-        out.append(f"### Runs {', '.join(first)}: they diverge before step 1, all in the same way.\n"
-                   f"Previously OK (task solved): runs {', '.join(okr) or 'none'}. Previously NOT OK (task failed): "
-                   f"runs {', '.join(bad) or 'none'}.\nDiff: {same.pop()}")
+        out.append(f"### Runs {', '.join(first)}: they diverge before the model's first reply, all in the same way.\n"
+                   + (f"Named in the observation: runs {', '.join(r for r in first if r in nm) or 'none'}. Not named "
+                      f"in the observation: runs {', '.join(r for r in first if r not in nm) or 'none'}.\n"
+                      if named is not None else "") + f"Diff: {same.pop()}")
         moved = [r for r in moved if r not in first]
     for r in moved:
         d = j["div"][r]
         k = d["call"]
         tot, bef = _chars(work, r)
-        prev = "OK (task solved)" if j["ok"][r] else "NOT OK (task failed)"
+        mods, total = _model_events(work, r)
+        ev = lambda c: mods[c - 1] if c <= len(mods) else total + 1      # событие ответа модели № c (после конца — total + 1)
         # место — после шага last: для «what the model sees differs» call = K (расходится вход вызова K), для конца
         # эпизода, падения и задачи (end / crash / bridge) call = число сделанных вызовов
         last = (k - 1) if d["kind"] == "model" else (k or 0)
         k = last + 1
         if last < 1:
-            out.append(f"### Run {r}: previously {prev}, {tot} chars, {len(bef)} steps; now diverges before step 1.\n"
-                       f"Diff: {d['text']}")
+            out.append(f"### Run {r}{lab(r)}: {tot} chars, {total} events; now diverges before the model's first reply "
+                       f"(event {ev(1)}).\nDiff: {d['text']}")
             continue
         at = bef[k - 1] if k - 1 < len(bef) else tot
-        blk = [f"### Run {r}: previously {prev}, {tot} chars, {len(bef)} steps; now diverges at {at} chars, after "
-               f"step {k - 1}.", "Context:"]
+        e_last = ev(k) - 1                                               # последнее событие до места
+        e_from = ev(max(1, k - before))
+        blk = [f"### Run {r}{lab(r)}: {tot} chars, {total} events; now diverges at {at} chars, after event {e_last}.",
+               "Context:"]
         if sparse:
             import random
             picks = sorted({k - b - random.Random(f"{state}:{r}:{b}").randrange(n) for b, n in sparse})
             picks = [x for x in picks if 1 <= x < k - before]
             if picks:
-                blk.append(f"(steps {', '.join(map(str, picks))} are picked at random from earlier in the run; then "
-                           f"steps {max(1, k - before)}-{k - 1} in a row)")
-                blk.append("\n".join(render_raw(work, r, x, x) for x in picks))
-        blk.append(render_raw(work, r, k - before, k - 1, full_from=(k - FULL_LAST) if FULL_LAST else None))
+                rng = [(ev(x), ev(x + 1) - 1) for x in picks]
+                blk.append(f"(events {', '.join(f'{a}-{b}' if a != b else str(a) for a, b in rng)} are picked at random "
+                           f"from earlier in the run; then events {e_from}-{e_last} in a row)")
+                blk.append("\n\n".join(render_events(work, r, a, b) for a, b in rng) + "\n")
+        blk.append(render_events(work, r, e_from, e_last))
         blk.append("<-- Divergence point")
         blk.append("Diff: " + d["text"])
-        aft = render_raw(work, r, k, k + after - 1)
+        aft = render_events(work, r, e_last + 1, ev(k + after) - 1)
         if aft:
-            blk.append("Note: the previous run continued with the following steps. They might not be the same now.")
+            blk.append("Note: the previous run continued with the following events. They might not be the same now.")
             blk.append(aft)
         else:
             blk.append("Note: the previous run ended here.")
@@ -446,12 +532,15 @@ def build_prompt(row, view, bench, obs):
     return build_prompt_from(ES.chain(os.path.join(ROOT, row["log"]), src0)[: row["n"]][-1][1], view, bench, obs)
 
 
-def build_prompt_from(final, view, bench, obs):
-    """build_prompt по готовым файлам правки (rel -> текст, как ES.read_src)."""
-    run = (re.findall(r"run_(\d+)", obs) or ["1"])[0]
+def build_prompt_from(final, view, bench, obs, run=None):
+    """build_prompt по готовым файлам правки (rel -> текст, как ES.read_src). run — прогон, на котором показать промпт:
+    05.12 — первый прогон тикета (в тексте тикета нет «run_N», прежний поиск по тексту давал бы прогон 1)."""
+    run = str(run) if run is not None else (re.findall(r"run_(\d+)", obs) or ["1"])[0]
     with tempfile.TemporaryDirectory() as tmp:
         p = subprocess.run([sys.executable, "-c", PROMPT0, os.path.join(ROOT, "editor"), bench, _write(final, tmp),
                             os.path.join(view, "logs"), run], capture_output=True, text=True, timeout=900)
+    if p.returncode or not p.stdout.strip():
+        raise RuntimeError(f"оценщик промпта: перепрогон начала прогона {run} не дал вывода: {p.stderr[-600:]}")
     pr = json.loads(p.stdout.strip().splitlines()[-1])
     if not pr:
         return None
@@ -468,7 +557,7 @@ def build(row, rows, view, bench, obs, work, full_steps=False, shuffle=None, blo
 
 
 def build_from(files, view, bench, obs, work, state, full_steps=False, shuffle=None, blocks=False, earlier=False, brief=False,
-               win=None, sparse=None, v2=False, logic_only=False, div_row=None):
+               win=None, sparse=None, v2=False, logic_only=False, div_row=None, named=None):
     """build по готовому ряду версий правки files = [(ход, {rel: текст})], последняя — итог; state — зерно случайных шагов."""
     src0 = ES.read_src(os.path.join(view, "src"))
     final = files[-1][1]
@@ -510,7 +599,7 @@ def build_from(files, view, bench, obs, work, state, full_steps=False, shuffle=N
             open(p, "w").write(text)
         if v2:
             parts.append("## Replay of all recorded runs with the edited src/\n"
-                         + note + run_blocks_v2(bench, os.path.join(tmp, "src"), os.path.join(view, "logs"), work, state, sparse, j=j))
+                         + note + run_blocks_v2(bench, os.path.join(tmp, "src"), os.path.join(view, "logs"), work, state, sparse, j=j, named=named))
             return "\n\n".join(parts)
         if blocks:
             table = subprocess.run([sys.executable, "tests/runs.py"], cwd=work, capture_output=True, text=True).stdout.strip()
