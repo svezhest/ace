@@ -138,6 +138,7 @@ def enter_final(run, why):
 
 TO.bash_call, PH.enter_final = bash_call, enter_final
 P.SYSTEM = SYSTEM
+SC.TOOLS = [t for t in SC.TOOLS if t["function"]["name"] != "runs"]      # 06.12: инструмента runs у слияния нет, как и программы
 cli.IN.first_user = first_user
 WK.build_work = build_work
 GA.finish = lambda run: ("Finished.", True)

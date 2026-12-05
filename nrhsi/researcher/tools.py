@@ -44,7 +44,7 @@ def do_call(run, name_, raw, res):
         run.st["bad_call"] += 1
         res["format_fail"] = "bad_json"
         return f"Error: could not parse the arguments as JSON ({e}). Call the tool again with valid JSON arguments.", False
-    if name_ == "runs" and C.RUNS_TOOL and C.RUNS_MODE in ("tool", "both"):
+    if name_ == "runs" and "runs" in C.ALLOWED and any(x["function"]["name"] == "runs" for x in P.TOOLS):
         name_, args = "bash", _runs_as_bash(args, res)
     if name_ == "bash":
         return _bash(run, args, res)
@@ -82,14 +82,11 @@ def _missing(run, res, text):
 # ---------------------------------------------------------------- bash
 
 def _runs_as_bash(args, res):
-    """Инструмент runs(args) -> аргументы bash с командой runs ..."""
-    a = args.get("args", "")
-    a = a if isinstance(a, str) else " ".join(map(str, a)) if isinstance(a, list) else ""
-    a = a.strip()
-    if a.startswith("runs "):
-        a = a[5:]
+    """Инструмент runs(...) -> аргументы bash с командой runs --call '{...}' (06.12, автор: runs — и программа в bash,
+    и инструмент; исполняет одна программа, лимит и повторы считаются вместе с bash)."""
+    from .. import runs_spec
     res["via_runs_tool"] = True
-    return {"command": ("runs " + a).strip(), "_via_runs_tool": True}
+    return {"command": runs_spec.command(args), "_via_runs_tool": True}
 
 
 def _bash(run, args, res):
@@ -97,7 +94,8 @@ def _bash(run, args, res):
     if run.final_left:
         st["bad_call"] += 1
         res["format_fail"] = "bash_in_final"
-        return "Error: bash is no longer available. Record your findings with report, then call finish.", False
+        return (f"Error: {'runs' if args.get('_via_runs_tool') else 'bash'} is no longer available. Record your "
+                "findings with report, then call finish."), False
     if C.BASH_LIMIT and st["bash_calls"] >= C.BASH_LIMIT:
         st["bash_over_limit"] += 1
         res["format_fail"] = "bash_over_limit"

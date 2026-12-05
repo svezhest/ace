@@ -1,4 +1,6 @@
-"""Схемы инструментов писателя: bash, edit, finish. В финальных ходах — без bash (TOOLS[1:])."""
+"""Схемы инструментов писателя: bash, runs, edit, finish. В финальных ходах — без bash и runs (FINAL_OFF).
+Схема runs — из самой программы (nrhsi/bin/runs через runs_spec); у слияния её нет (probes/1205/graph_merge.py)."""
+from .. import runs_spec
 
 BASH_SCHEMA = {"type": "function", "function": {
     "name": "bash", "description": "Run a read-only shell command in the working directory. Pipes, ';', '&&', '||', "
@@ -17,4 +19,6 @@ EDIT_SCHEMA = {"type": "function", "function": {
 FINISH_SCHEMA = {"type": "function", "function": {
     "name": "check", "description": "The reviewer checks your current change: Ok ends the session; otherwise you get the reviewer's answer.", "parameters": {"type": "object", "properties": {}}}}
 
-TOOLS = [BASH_SCHEMA, EDIT_SCHEMA, FINISH_SCHEMA]
+RUNS_SCHEMA = runs_spec.tool_schema()
+TOOLS = [BASH_SCHEMA, RUNS_SCHEMA, EDIT_SCHEMA, FINISH_SCHEMA]
+FINAL_OFF = ("bash", "runs")

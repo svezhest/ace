@@ -35,5 +35,5 @@ class Run:
         self.w({"type": "note", "text": text})
 
     def offered(self):
-        """Инструменты этого хода: в финальных ходах — без bash."""
-        return SC.TOOLS[1:] if self.final_left else SC.TOOLS
+        """Инструменты этого хода: в финальных ходах — без bash и runs."""
+        return [t for t in SC.TOOLS if t["function"]["name"] not in SC.FINAL_OFF] if self.final_left else SC.TOOLS

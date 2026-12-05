@@ -9,6 +9,7 @@ import subprocess
 
 from .cfg import F
 from . import cfg as C
+from .. import runs_spec
 
 SMOKE_README = ("- `tests/smoke.py` — a smoke test: runs src/harness.py with a stub benchmark and a stub model (not the "
                 "benchmark) and prints what the harness adds to the conversation after which model reply, or the error. "
@@ -41,42 +42,7 @@ run 3 (failed): diverges at model call 17 (event 52): what the model sees differ
 
 READ_FAILED = "  - Read the failed runs; the passed runs are there for comparison and grep.\n"
 
-RUNS_README = """- `runs` — a program that prints the runs recorded in `logs/`. A run is a list of events in the order of time: one event is one line of `logs/run_N.jsonl`, and its number is the field `n` of that line. Each event has a kind: `prompt` — event 1: everything the model got before its first reply, printed in parts under the number 1 (the fields of the event and the tools given to the model, if there are any, then its messages one by one); `model` — a reply of the model; `env` — what the task answered; `harness` — a message the harness added; `bridge` — a record of a call through the bridge, not a message. A message also has the role it was sent with.
-```
-$ runs                                      the runs: number, outcome, events
-$ runs --outcome failed                     only the failed ones (also: ok, or a reason from the list)
-$ runs 6                                    run 6, one line per event
-$ runs 6 --from 40 --to 45 --format full    events 40-45 with their whole text
-$ runs 6 --from -3 --format medium          the last three events; a long text is cut in the middle
-$ runs 6 --event prompt --format medium     what the model got before its first reply
-$ runs 6 --event model,harness              only these kinds of events (-KIND leaves a kind out)
-$ runs 6 grep -i "error"                    grep over the whole text of run 6
-$ runs --outcome failed grep -c "error" --event env     a count for each failed run
-```
-  One line per event (`⏎` stands for a line break inside the event):
-```
-$ runs 6 --from 40 --to 42
-40 model assistant | I will list the files.⏎tool call run_tool: {"name": "ls", "args": {"path": "/data"}}
-41 env tool | a.csv⏎b.csv⏎c.csv⏎d.csv⏎e.csv⏎f.csv⏎g.csv⏎h.csv⏎i.csv⏎j.csv⏎k.csv⏎l.csv⏎m.csv⏎n.csv… (+3911 chars)
-42 harness user | You have 5 steps left.
-```
-  The prompt is event 1; the tools given to the model and each of its messages are lines with this number:
-```
-$ runs 6 --to 2
-1 prompt tools | {"type": "function", "function": {"name": "run_tool", "description": "Run one of… (+162 chars)
-1 prompt system | You work with the files in /data. Use the tool run_tool.
-1 prompt user | How many csv files are there?
-2 model assistant | I will list the files.⏎tool call run_tool: {"name": "ls", "args": {"path": "/data"}}
-```
-  The whole text:
-```
-$ runs 6 --from 40 --to 40 --format full
-==> 40 model assistant <==
-I will list the files.
-tool call run_tool: {"name": "ls", "args": {"path": "/data"}}
-```
-  `--format json` prints the lines of `logs/run_N.jsonl` as they are.
-"""
+RUNS_README = runs_spec.readme()     # 06.12: из самой программы (nrhsi/bin/runs), одно место
 
 
 def runs_py():

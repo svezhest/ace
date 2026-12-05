@@ -314,11 +314,8 @@ def build_tools():
                     "result": {"type": "string", "enum": ["held", "refuted", "unclear"]},
                     "why": {"type": "string"}}, "required": ["id", "result", "why"]}}}]
     if C.RUNS_TOOL and C.RUNS_MODE in ("tool", "both"):
-        t.insert(1, {"type": "function", "function": {
-            "name": "runs", "description": "Read the run logs message by message. args as on a command line: '' lists "
-            "runs; 'show N 40-45', 'show N --tail 6', 'grep -i PATTERN N M', 'steps N'; 'help' for all options.",
-            "parameters": {"type": "object", "properties": {"args": {"type": "string", "description": "The arguments"}},
-                           "required": ["args"]}}})
+        from .. import runs_spec
+        t.insert(1, runs_spec.tool_schema())      # 06.12: схема — из самой программы (nrhsi/bin/runs)
     if C.NOTES:
         t.insert(1, {"type": "function", "function": {
             "name": "note", "description": "Write down something you will need later: a fact with the path:line it "

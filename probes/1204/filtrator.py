@@ -8,6 +8,7 @@ steps — номера событий; на кривой формат — отб
 Запуск из ветки пробы: python3 THIS --view V --finding F.json --index I --tag T --home H --seed N --stand res9t7 [--dry]"""
 import argparse, json, os, shutil, sys
 sys.path.insert(0, os.getcwd())
+from nrhsi import runs_spec   # noqa: E402
 from nrhsi.researcher import cfg as C, prompt as P, policy as PO, views as V, session as SE, tools as TL   # noqa: E402
 
 ap = argparse.ArgumentParser()
@@ -23,48 +24,22 @@ F = json.load(open(a.finding))
 FIND = F["findings"][a.index - 1]
 RUN = F["run"]
 
-RUNS_README = """- `runs` — a program that prints the runs recorded in `logs/`. A run is a list of events in the order of time: one event is one line of `logs/run_N.jsonl`, and its number is the field `n` of that line. Each event has a kind: `prompt` — event 1: everything the model got before its first reply, printed in parts under the number 1 (the fields of the event and the tools given to the model, if there are any, then its messages one by one); `model` — a reply of the model; `env` — what the task answered; `harness` — a message the harness added; `bridge` — a record of a call through the bridge, not a message. A message also has the role it was sent with.
-```
-$ runs                                      the runs: number, outcome, events
-$ runs --outcome failed                     only the failed ones (also: ok, or a reason from the list)
-$ runs 6                                    run 6, one line per event
-$ runs 6 --from 40 --to 45 --format full    events 40-45 with their whole text
-$ runs 6 --from -3 --format medium          the last three events; a long text is cut in the middle
-$ runs 6 --event prompt --format medium     what the model got before its first reply
-$ runs 6 --event model,harness              only these kinds of events (-KIND leaves a kind out)
-$ runs 6 grep -i "error"                    grep over the whole text of run 6
-$ runs --outcome failed grep -c "error" --event env     a count for each failed run
-```
-  One line per event (`⏎` stands for a line break inside the event):
-```
-$ runs 6 --from 40 --to 42
-40 model assistant | I will list the files.⏎tool call run_tool: {"name": "ls", "args": {"path": "/data"}}
-41 env tool | a.csv⏎b.csv⏎c.csv⏎d.csv⏎e.csv⏎f.csv⏎g.csv⏎h.csv⏎i.csv⏎j.csv⏎k.csv⏎l.csv⏎m.csv⏎n.csv… (+3911 chars)
-42 harness user | You have 5 steps left.
-```
-  The prompt is event 1; the tools given to the model and each of its messages are lines with this number:
-```
-$ runs 6 --to 2
-1 prompt tools | {"type": "function", "function": {"name": "run_tool", "description": "Run one of… (+162 chars)
-1 prompt system | You work with the files in /data. Use the tool run_tool.
-1 prompt user | How many csv files are there?
-2 model assistant | I will list the files.⏎tool call run_tool: {"name": "ls", "args": {"path": "/data"}}
-```
-  The whole text:
-```
-$ runs 6 --from 40 --to 40 --format full
-==> 40 model assistant <==
-I will list the files.
-tool call run_tool: {"name": "ls", "args": {"path": "/data"}}
-```
-  `--format json` prints the lines of `logs/run_N.jsonl` as they are.
-"""
+RUNS_README = runs_spec.readme()     # 06.12: из самой программы (nrhsi/bin/runs), одно место — то же у писателя
+
+
+def log_line(view):
+    """Строка README вида о logs/run_N.jsonl — поля записей этого харнесса (автор 06.12: «поля записей тоже не помешает»);
+    в README вида её нет — прежняя общая строка."""
+    for l in open(os.path.join(view, "README.md")).read().split("\n"):
+        if l.lstrip().startswith("- `run_N.jsonl` — "):
+            return "- `logs/run_N.jsonl` — " + l.lstrip()[len("- `run_N.jsonl` — "):]
+    return "- `logs/run_N.jsonl` — one run: a stream of events, one per line."
 
 README = """# Runs of an AI agent
 
-- `logs/run_N.jsonl` — one run: a stream of events, one per line.
+LOG_LINE
 - `logs/results.jsonl` — one line per run: `{run, ok, reason}`.
-""" + RUNS_README
+""".replace("LOG_LINE", log_line(a.view)) + RUNS_README
 
 SYSTEM = """You are working in a read-only directory with the logs of an AI agent's runs on tasks: a language model inside a harness — the program that builds its prompt, passes what the model does to the environment and brings the answers back. Some runs passed and some failed.
 
@@ -76,25 +51,26 @@ The note may be inaccurate: inspect the runs rather than believing it blindly. I
 - bash(command): a read-only shell in the working directory. Programs: PROGRAMS. Pipes, ';', '&&', '||', $(...), for/while loops and if work. Nothing can be written except in SCRATCH/. Long output is truncated.
 - The shell is bash 3.2 with macOS/BSD utilities: GNU-only options are missing (use grep -E, not grep -P; no find -printf).
 - python3 is available (standard library; no network); files can be written only in SCRATCH/.
+RUNS_LINE
 - report(description, runs): record the ticket. description — the failure as it shows in the runs you found: what happens in the log, not how to repair it. runs — one item for each run where it happens: {"run": N, "steps": [the numbers of the events where it shows in that run], "explanation": "how it shows in that run"}. A later report replaces the earlier one.
 - reject(reason): record that the note is not a failure to act on, and why.
 - finish(): end the work.
 
 # The logs
-- README.md describes the layout and the program runs, which prints the runs event by event.
+- README.md describes the layout, the fields of a line of logs/run_N.jsonl and the program runs.
 - logs/results.jsonl says which runs passed and which failed.
 - The kind of an event says who produced it: prompt — event 1: everything the model was given before its first reply, printed in parts under the number 1; model — a reply of the model; env — the environment's answer, as the model received it; harness — a message the harness added; bridge — a record of a call between the harness and the environment, which the model does not see.
 
-# Examples of commands
+# Examples
 - The place the colleague names, with the whole text:
-  runs 7 --from 55 --to 60 --format full
-- Which failed runs contain a line in the model's replies, with counts. The prompt of every run holds the same instructions and examples, so a text from the prompt is found in every run; --event model (or env, harness) leaves the prompt out:
-  runs --outcome failed grep -c "some text" --event model
+  EX1
+- Which failed runs contain a line in the model's replies, with counts. The prompt of every run holds the same instructions and examples, so a text from the prompt is found in every run; event="model" (or env, harness) leaves the prompt out:
+  EX2
 - The same over the passed runs:
-  runs --outcome ok grep -c "some text" --event model
+  EX3
 - Where it is in one run, and who produced it:
-  runs 7 grep -n "some text"
-  runs 7 --event harness --format medium
+  EX4
+  EX5
 
 # How to work
 - Start from the colleague's run: check what they describe at the event they name. Then look for the same thing in the other runs, failed and passed.
@@ -110,10 +86,19 @@ FINAL_MSG = "Limit reached, stop exploring. Record the ticket now with report, o
 C.HERE = os.path.abspath(a.home)
 C.LAYOUT = os.path.realpath(a.view)
 PO.apply_policy("final", {"BOUNCE_AFTER": None, "DRAFT_AT": None, "REMIND_EVERY": None, "FINAL_MSG": FINAL_MSG})
-P.SYSTEM = SYSTEM.replace("PROGRAMS", ", ".join(sorted(C.ALLOWED))).replace("SCRATCH/", C.SCRATCH_DIR + "/")
+EXAMPLES = [{"run": [7], "from": 55, "to": 60, "format": "full"},
+            {"outcome": "failed", "event": "model", "grep": ["-c", "some text"]},
+            {"outcome": "ok", "event": "model", "grep": ["-c", "some text"]},
+            {"run": [7], "grep": ["some text"]},
+            {"run": [7], "event": "harness", "format": "medium"}]
+P.SYSTEM = SYSTEM.replace("PROGRAMS", ", ".join(sorted(C.ALLOWED))).replace("SCRATCH/", C.SCRATCH_DIR + "/").replace(
+    "RUNS_LINE", runs_spec.prompt_line())
+for _i, _e in enumerate(EXAMPLES, 1):
+    assert P.SYSTEM.count(f"EX{_i}") == 1
+    P.SYSTEM = P.SYSTEM.replace(f"EX{_i}", runs_spec.call_line(_e))
 P.first_user = lambda: FIRST.format(run=RUN, event=FIND["event"], text=FIND["description"])
 P.REPORT_EXAMPLE = EXAMPLE
-P.TOOLS = [P.TOOLS[0],
+P.TOOLS = [P.TOOLS[0], runs_spec.tool_schema(),
            {"type": "function", "function": {
                "name": "report", "description": "Record the ticket: the failure and every run where it happens. "
                                                 "A later report replaces the earlier one.",

@@ -1,4 +1,4 @@
-"""Вызовы инструментов: bash, edit, finish -> (текст для модели, конец ли).
+"""Вызовы инструментов: bash, runs, edit, finish -> (текст для модели, конец ли).
 res — запись вызова для лога (поля дописываются сюда)."""
 import json
 
@@ -6,6 +6,8 @@ from .cfg import F
 from . import cfg as C
 from . import edit as ED
 from . import gate as GA
+from . import schema as SC
+from .. import runs_spec
 
 
 def json_args(raw):
@@ -20,7 +22,7 @@ def bash_call(run, args, res):
     if run.final_left or st["bash_calls"] >= C.BASH_LIMIT:
         st["bad_call"] += 1
         res["format_fail"] = "bash_unavailable"
-        return "Error: bash is no longer available; this command was not run.", False
+        return f"Error: {args.get('_via') or 'bash'} is no longer available; this command was not run.", False
     cmd = args.get("command")
     st["bash_calls"] += 1
     if not isinstance(cmd, str) or not cmd.strip():
@@ -65,6 +67,10 @@ def do_call(run, name, raw, res):
         return f"Error: could not parse the arguments as JSON ({e}). Call the tool again with valid JSON arguments.", False
     if name == "bash":
         return bash_call(run, args, res)
+    if name == "runs" and any(t["function"]["name"] == "runs" for t in SC.TOOLS):
+        # 06.12 (автор): runs — и программа в bash, и инструмент; исполняет та же программа тем же путём
+        res["via_runs_tool"] = True
+        return bash_call(run, {"command": runs_spec.command(args), "_via": "runs"}, res)
     if name == "edit":
         return edit_call(run, args, res)
     if name == "check":
