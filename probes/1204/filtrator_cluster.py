@@ -88,6 +88,7 @@ The notes may be inaccurate: inspect the runs rather than believing them blindly
 # How to work
 - Start from the colleagues' runs: check what each note describes at the event it names. Then look for the same thing in the other runs, failed and passed.
 - The list of runs must be complete and exact; this is critical. Use grep to find candidates and read the places yourself to judge by meaning, until you have every affected run. The team will fix the problem strictly by the runs you list: a run where the problem is absent must not be in the ticket, and missing an affected run is also highly undesirable.
+- A problem that shows in one run only is still a ticket: report it with that one run.
 - When you are done, record one report with all the runs you found, or reject the notes; then call finish."""
 
 FIRST = ("What the colleagues wrote:\n\n{notes}\n\n"
