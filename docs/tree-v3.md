@@ -274,3 +274,19 @@ ND1, ND2, FC1, DF1 сняты со старым промптом.
 «record one report with all the runs you found, or reject the notes»; про группу из разных поломок в нём ничего нет и
 по слову «не делать ничего» не добавлено. Закрыты мои утренние вопросы 4 (смешанная или ложная находка в группе) и 5
 (кто сравнивает тикеты после фильтратора). Открыто по-прежнему: как из тикетов узла получить 7 для писателя.
+
+## Автор 05.12, день (05.12 16:27) — вариант слов для фильтратора
+Дословно («для фильтратора просто накину вариант слов»):
+
+> those reports might be not accurate, you should inspect the runs rather than believing it blindly. if you can see the
+> problem majority of reports (if there more than one report given) clearly you should refine and report it, with notes
+> on each of the affected run. note that it is possible for run to succeed despite the issue decribed, this is ok.
+> another case is also possible: if fixing the issue surely makes the succeded run fail, you should reject such issue.
+> each time you should judge by the meaning and logic, not by the look.
+
+Вписано в оба промпта (`probes/1204/filtrator.py`, `filtrator_cluster.py`) на место моего абзаца «The notes can also be
+wrong…». **Мои отступления от его слов:** «reports» → «notes» (в промпте `report` — имя инструмента); грамматика;
+«the problem majority of reports» прочёл как «поломка, которую описывает большинство находок»; в промпте на одной
+находке оговорки про большинство нет; фраза «If the logs do not show it, reject the notes» — моя, оставлена от прежнего
+отказа. Новое основание отказа — его: исправление поломки наверняка провалит удачный прогон. Модель с этим промптом не
+запускалась.

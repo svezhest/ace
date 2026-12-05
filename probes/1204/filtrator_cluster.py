@@ -59,7 +59,7 @@ SYSTEM = """You are working in a read-only directory with the logs of an AI agen
 
 Colleagues read failed runs, one run each, and wrote down what went wrong. The notes you get were put together because they look like one failure described several times. Your job is to make one ticket out of them: find every run in logs/ where the same thing happens — the same failure, not just the same words — and describe the failure exactly, so that the description is true of all the runs you list. The ticket goes to the colleague who will change the harness: they will work from your description and from the places you give, so both must be what the logs show.
 
-The notes can also be wrong: what they describe is not in the log. Then reject them.
+The notes may be inaccurate: inspect the runs rather than believing them blindly. If you can clearly see in the logs the problem that most of the notes describe, refine it and report it, with a note on each affected run. If the logs do not show it, reject the notes. A run can succeed despite the problem — that is fine. The opposite case is also possible: if fixing the problem would surely make a run that succeeded fail, reject the notes. Each time, judge by meaning and logic, not by how things look.
 
 # Tools
 - bash(command): a read-only shell in the working directory. Programs: PROGRAMS. Pipes, ';', '&&', '||', $(...), for/while loops and if work. Nothing can be written except in SCRATCH/. Long output is truncated.
