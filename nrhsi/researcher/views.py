@@ -126,5 +126,5 @@ def steps_text(root, tids):
     """24.11 (per-run): runs steps N для каждого выбранного run — как его печатает программа runs в виде."""
     env = {"PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8", "RUNS_OUT_CHARS": str(10**7), "RUNS_FORMAT": C.RUNS_FORMAT,
            "PYTHONDONTWRITEBYTECODE": "1"}
-    return {n: subprocess.run([C.PY_LINK, os.path.join(C.BIN, "runs"), "steps", str(n)], cwd=root, env=env,
+    return {n: subprocess.run([C.PY_LINK, os.path.join(C.BIN, "runs_steps"), "steps", str(n)], cwd=root, env=env,
                               capture_output=True, text=True, check=True).stdout for n in tids}

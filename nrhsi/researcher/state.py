@@ -20,7 +20,7 @@ class Run:
         self.tool_meta = {}              # v3b: индекс tool-сообщения -> (номер вызова, команда или имя инструмента)
         self.cleared = set()
         self.last_prompt, self.pending = 0, 0    # pending = оценка токенов, добавленных после последнего ответа
-        self.warned_ctx = self.warned_steps = False
+        self.warned_ctx = self.warned_steps = self.warned_bash = False
         self.since_report = 0
         self.final_left, self.final_why = 0, None
         self.turn0 = 0
@@ -41,6 +41,7 @@ class Run:
             self.cleared = set(resume["cleared"])
             self.last_prompt, self.pending = resume["last_prompt"], resume["pending"]
             self.warned_ctx, self.warned_steps = resume["warned_ctx"], resume["warned_steps"]
+            self.warned_bash = resume.get("warned_bash", False)
             self.since_report = resume["since_report"]
             st.update(resume["st"])
             reports.extend(resume["reports"])
@@ -63,7 +64,7 @@ class Run:
         snap = {"name": f"{snap_name}_T{self.st['turns']}", "messages": self.messages, "seen_cmds": self.seen_cmds,
                 "tool_msgs": self.tool_msgs, "tool_meta": self.tool_meta, "cleared": sorted(self.cleared),
                 "last_prompt": self.last_prompt, "pending": self.pending, "warned_ctx": self.warned_ctx,
-                "warned_steps": self.warned_steps, "since_report": self.since_report, "st": self.st,
+                "warned_steps": self.warned_steps, "warned_bash": self.warned_bash, "since_report": self.since_report, "st": self.st,
                 "reports": self.reports,
                 "reads_acc": {r: sorted(v) for r, v in self.reads_acc.items()}, "scanned_acc": sorted(self.scanned_acc),
                 "seen_acc": {r: sorted(v) for r, v in self.seen_acc.items()}}

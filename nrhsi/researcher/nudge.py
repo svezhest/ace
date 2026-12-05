@@ -12,10 +12,8 @@ def note(run):
     if not (C.REMIND_EVERY and run.since_report and run.since_report % C.REMIND_EVERY == 0):
         return ""
     st["reminders"] += 1
-    left = C.STEP_BUDGET - st["tool_calls"]
-    bl = (f"{C.BASH_LIMIT - st['bash_calls']} of {C.BASH_LIMIT} bash calls" if C.BASH_LIMIT
-          else f"{left} of {C.STEP_BUDGET} calls")
-    return (f"\n\n[note: {run.since_report} calls since your last report; {bl} left. Record with report "
+    # 03.12 (автор): лимиты до их наступления не печатать — без «N of M calls left» (как 22eb845 от 15.11)
+    return (f"\n\n[note: {run.since_report} calls since your last report. Record with report "
             "what these outputs have shown about why runs fail, or a sharper version of an earlier "
             "finding, together with your next command.]")
 
@@ -30,20 +28,27 @@ def gate(run, name_, res):
             run.drafts[b] = len(run.reports)
     due = [b for b, n in run.drafts.items() if n == len(run.reports)]
     if due:
-        kind, msg = "draft", (f"Not run: {st['bash_calls']} of {C.BASH_LIMIT} bash calls are used. Before going on, "
+        kind, msg = "draft", ("Not run. Before going on, "
                               "record with report each finding you have so far (partial ones count; later reports "
                               "can sharpen them), then run the command again.")
     elif C.BOUNCE_AFTER and run.since_report >= C.BOUNCE_AFTER:
-        kind, msg = "bounce", (f"Not run: {run.since_report} calls since your last report." if C.BOUNCE_TEXT == "terse"
-                               else f"Not run: {run.since_report} calls since your last report. First record with report "
-                               "what the outputs so far have shown about why runs fail (a partial finding counts; a "
-                               "later report can sharpen it), then run the command again.")
+        kind, msg = "bounce", None
     else:
         run.nudge_prev = False
         return None
     st["nudge_rejected"] = st.get("nudge_rejected", 0) + 1
-    if C.BOUNCE_CHARGE == "all" or run.nudge_prev:     # "repeat": первый отказ серии бесплатен, повторы тратят bash
+    charged = C.BOUNCE_CHARGE == "all" or (C.BOUNCE_CHARGE == "repeat" and run.nudge_prev)   # "repeat": первый бесплатен; "none" — ни один
+    if charged:
         st["bash_calls"] += 1
+    if kind == "bounce":
+        # 29.11 (BR1, BR1b): правило + состояние + действие в самом ответе инструмента. Прежнее «Not run: N calls since
+        # your last report…» на сериях 9B читал как rate limit (3 из 24) и снова слал bash (13 из 24); это — 0 и 3.
+        msg = (f"Not run: {run.since_report} calls since your last report." if C.BOUNCE_TEXT == "terse" else
+               f"Error: not run. bash is paused after {run.since_report} tool calls in a row without a report call. "
+               "Call report with what the outputs so far show about why the run failed (a partial finding counts), "
+               "then send this command again: it will run. " +
+               (f"This call still counts toward the {C.BASH_LIMIT} bash calls ({st['bash_calls']} used)."
+                if charged and C.BASH_LIMIT else "This call does not count toward the bash calls."))
     run.nudge_prev = True
     res["nudge_rejected"] = kind
     return msg

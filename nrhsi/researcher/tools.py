@@ -1,6 +1,7 @@
 """Вызовы инструментов: bash, report, note, hypothesis, verdict, finish -> (текст для модели, finish ли).
 res — запись вызова для лога (поля дописываются сюда)."""
 import json
+import os
 import re
 import traceback
 
@@ -21,7 +22,7 @@ def call(run, name_, raw, res, said):
                 and len((said or "").strip()) < C.SAY_FIRST):
             st["say_rejected"] = st.get("say_rejected", 0) + 1
             res["say_rejected"] = True
-            st["bash_calls"] += 1                 # 31.10: отказ тратит вызов, иначе петля без конца (r4app_say)
+            # 01.12 (LIM): отказ не тратит bash; петлю отказов обрывает STEP_BUDGET
             return P.SAY_MSG, False
         refused = NG.gate(run, name_, res)
         if refused:
@@ -102,7 +103,6 @@ def _bash(run, args, res):
         res["format_fail"] = "bash_over_limit"
         return (f"Error: all {C.BASH_LIMIT} bash calls are used; this command was not run. Record your findings "
                 "with report, then call finish."), False
-    st["bash_calls"] += 1
     cmd = args.get("command")
     if not isinstance(cmd, str) or not cmd.strip():
         return _missing(run, res, "Error: bash needs a 'command' string.")
@@ -113,6 +113,10 @@ def _bash(run, args, res):
     st["bash"] += 1
     run.seen_cmds[key] = (st["tool_calls"], len(run.messages))
     ok, out, full, info, tr = S.bash_output(cmd, run.root, run.prof)
+    # 01.12 (LIM): лимит bash — по исполненным командам; отказ разбора, повтор, пустая команда, отбивка его не тратят
+    # (RV2 9B: 21 из 40 сессий упёрлись в 40, из них медиана 14 отбитых)
+    if not info.get("not_run"):
+        st["bash_calls"] += 1
     if not ok:
         st["denied"] += 1
     else:
@@ -208,6 +212,28 @@ def _check(run, cmd):
     return [], {"check": cmd, "check_out": full[:C.CHECK_KEEP]}, shown
 
 
+PATH_ERR = re.compile(r"^'.*': No such file: (\S+)\. Similar: (.+)$", re.S)
+
+
+def _path_fix(errs):
+    """29.11 (BR2): все ошибки — путь, и у каждого пропавшего пути ровно один файл с тем же именем -> отказ, который
+    называет замену утвердительно и одно действие (верно всегда: другие ошибки валидатор перечислил бы). Иначе None.
+    Прежнее «No such file: X. Similar: Y» + справка: путь исправлен в следующем report 11 из 20, так — 15 из 20."""
+    fixes = []
+    for e in errs:
+        m = PATH_ERR.match(e)
+        if not m:
+            return None
+        same = [p.strip() for p in m.group(2).split(",") if os.path.basename(p.strip()) == os.path.basename(m.group(1))]
+        if len(same) != 1:
+            return None
+        fixes.append((m.group(1), same[0]))
+    return ("Error: report not recorded.\n" +
+            "\n".join(f"- evidence path {a} does not exist; the file with that name is {b}." for a, b in fixes) +
+            "\nNothing else in this report is wrong. Send the same report again with the path changed (" +
+            "; ".join(f"{a} -> {b}" for a, b in fixes) + ").")
+
+
 def _report(run, args, res):
     st = run.st
     kind = args.get("kind")
@@ -223,9 +249,15 @@ def _report(run, args, res):
         st["reports_rejected"] += 1
         res["rejected"] = errs
         run.rejected_now += 1
+        # 29.11 (BR2, автор): отказанный report тоже сбрасывает счёт отбивки. Иначе после отказа следующий bash (найти
+        # верный путь) отбит «Not run», а report без него не исправить — столкновение двух отказов.
+        run.since_report = -1
         if run.final_left:
             st["final_rejected"] += 1
             run.pend = True
+        fix = _path_fix(errs)
+        if fix:
+            return fix, False
         hint = ("" if C.EVIDENCE_MODE == "check" else
                 "Each evidence item is free-form text: a short quote with the path of its file, 'path:line', "
                 "'path:start-end' or a path; a path in it must exist in the directory. "

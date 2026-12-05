@@ -125,6 +125,11 @@ def _notes(run, name_, out, finished):
             run.warned_ctx = True
             out += (f"\n\n[note: about {est_now} of {C.CTX} context tokens used. Start wrapping up: report the "
                     "findings you can support, then call finish.]")
+        if (C.BASH_LIMIT and C.BASH_WARN_LEFT and name_ == "bash" and not run.warned_bash
+                and st["bash_calls"] == C.BASH_LIMIT - C.BASH_WARN_LEFT):
+            run.warned_bash = True      # 03.12 (автор): предупредить за 3 команды до лимита, сам лимит не печатать
+            out += f"\n\n[note: {C.BASH_WARN_LEFT} bash calls left.]"
+        # 03.12 (автор): предупреждение у конца бюджета — как «3 bash calls left», не якорь; якорь — лимит, напечатанный заранее
         if left <= C.STEP_BUDGET - C.STEP_WARN and not run.warned_steps:
             run.warned_steps = True
             out += f"\n\n[note: {left} tool calls left. Report what you have found, then call finish.]"

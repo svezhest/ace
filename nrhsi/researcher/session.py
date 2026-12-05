@@ -100,7 +100,7 @@ def _loop(st, reports, w, root, prof, temp, seed, resume=None, max_turns=None, s
         est = run.est()
         if est >= C.CTX - C.MAX_GEN - 1500:
             return "forced: context estimate too large to send"
-        if est >= C.HARD_AT and not run.final_left:
+        if est >= min(C.HARD_AT, C.CTX - C.MAX_GEN - 1500 - 6000) and not run.final_left:   # 01.12: на узком окне стенда — до предела
             PH.enter_final(run, "context")
             est = run.est()
         r, dt, end = TU.ask(run, est)
