@@ -15,12 +15,16 @@
   находки в случайном порядке по одной: находка, чьи прогон и событие уже названы в тикете узла, пропускается
   (покрытие вместо группировки); иначе фильтратор -> тикет {description, runs: [{run, steps, explanation}]} или отказ;
   тикет -> цепочка писателей до 3 -> Ok -> ребёнок; два Ok — раскрытие узла закончено (остальные находки не идут
-  никуда); ноль Ok — граф останавливается: смотреть (остальные узлы того же уровня перед остановкой раскрываются).
-Круг: уровень, где узлов меньше 4, меряется и раскрывается целиком; уровень с >= 4 узлами не меряется: 4 узла (по
-одному от каждого родителя, остальные случайно) сливаются в develop — первая ветка как есть, три следующие — git merge
-и сессия 9B (она видит develop и эти 4 ветки); остальные ветки выбрасываются. Слитый develop меряется — корень
-следующего круга. Перед каждым замером — очистка комментариев и докстрингов (коммит на ветке узла).
-Скор внутри круга ни на что не влияет.
+  никуда); ноль Ok — узел остаётся листом («мёртвая ветка»), граф идёт дальше.
+Круг (автор 05.12 19:40: «продолжаем раскрывать, несмотря на мертвую ветку (лист)… собираем просто 4 узла какие попало.
+главное чтобы никто не был прямым предком другому… если уже все листы остановились, не набрав 4, мы выходим из
+дерева»): листья круга — узлы без детей (мёртвые) и ещё не раскрытые дети. Листьев меньше 4 — нераскрытые меряются и
+раскрываются; листьев >= 4 — нераскрытые не меряются, 4 случайных листа сливаются в develop: первая ветка как есть,
+три следующие — git merge и сессия 9B (она видит develop и эти 4 ветки); остальные листья выбрасываются. Слитый
+develop меряется — корень следующего круга. Нераскрытых не осталось, а листьев меньше 4 — граф останавливается.
+Перед каждым замером — очистка комментариев и докстрингов (коммит на ветке узла). Скор внутри круга ни на что не влияет.
+Сбой роли (процесс упал, стенд не ответил, ошибка харнесса роли) — не результат: одна повторная попытка, затем граф
+встаёт с причиной «сбой роли», состояние находки/тикета не меняется, и возобновление начинает с этой же сессии.
 
   python3 nrhsi/tree.py appworld --out runs/graph_1205_app [--m 40] [--cycles N] [--dry-plumbing]
 Состояние — OUT/tree.json; журнал — stdout. Возобновление: законченные сессии (строка end) не повторяются.
@@ -47,6 +51,33 @@ GENV = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "
 
 class Stop(Exception):
     pass
+
+
+class RoleError(Exception):
+    """сбой роли после повторной попытки: граф встаёт, состояние не тронуто — возобновление повторит эту сессию."""
+
+
+# причины конца сессии, которые значат сбой стенда или кода роли, а не исход работы модели
+BROKEN = ("forced: model call failed", "forced: bad API response", "forced: harness error", "forced: interrupted")
+
+
+def broken(reason):
+    return isinstance(reason, str) and reason.startswith(BROKEN)
+
+
+def end_reason(logp):
+    """причина конца сессии из её лога; None — записи end нет."""
+    if not os.path.exists(logp):
+        return None
+    ends = [json.loads(x) for x in open(logp) if '"type": "end"' in x]
+    return (ends[-1].get("reason") or "") if ends else None
+
+
+def shelve(paths, attempt):
+    """файлы сорванной сессии — в сторону (остаются для разбора), чтобы сессия пошла заново."""
+    for p in paths:
+        if os.path.exists(p):
+            os.replace(p, f"{p}.broken{attempt}")
 
 
 def log(msg):
@@ -119,7 +150,7 @@ def measure(a, tree, save, nid):
         export_src(repo, node["branch"], pre)
         left = plain.strip_dir(f"{pre}/src")
         if left:
-            log(f"{nid}: очистка комментариев — не тронуты: {left}")
+            log(f"{nid}: ОШИБКА очистки комментариев — файлы оставлены как были: {left}")
         if put_src(repo, node["branch"], f"{pre}/src"):
             g(repo, "commit", "-q", "-m", STRIP_MSG)
             log(f"{nid}: комментарии и докстринги убраны — коммит на {node['branch']}")
@@ -165,18 +196,22 @@ def role(a, cwd, script, args, outp):
 
 
 def drafter(a, view, home, tag, run, seed):
-    """-> (находки [{event, description}], причина конца) или (None, None): сессия не дала файла находок — ошибка компонента."""
-    outp = f"{home}/out/{tag}.findings.json"
-    if not (session_done(f"{home}/logs/{tag}.jsonl") and os.path.exists(outp)):
-        if a.dry_plumbing:
-            fake_drafter(view, home, tag, run)
-        else:
-            role(a, D, f"{M}/probes/1204/drafter_multi2.py", ["--view", view, "--run", str(run), "--tag", tag, "--home", home,
-                                                               "--seed", str(seed), "--stand", a.dstand], f"{home}/{tag}.out")
-    if not os.path.exists(outp):
-        return None, None
-    d = json.load(open(outp))
-    return d["findings"], d.get("reason")
+    """-> (находки [{event, description}], причина конца). Сессия не дала файла находок или сорвалась — RoleError."""
+    outp, logp = f"{home}/out/{tag}.findings.json", f"{home}/logs/{tag}.jsonl"
+    for attempt in (1, 2):
+        if not (session_done(logp) and os.path.exists(outp)):
+            if a.dry_plumbing:
+                fake_drafter(view, home, tag, run)
+            else:
+                role(a, D, f"{M}/probes/1204/drafter_multi2.py", ["--view", view, "--run", str(run), "--tag", tag, "--home", home,
+                                                                   "--seed", str(seed), "--stand", a.dstand], f"{home}/{tag}.out")
+        d = json.load(open(outp)) if os.path.exists(outp) else None
+        if d is not None and not broken(d.get("reason")):
+            return d["findings"], d.get("reason")
+        why = "нет файла находок" if d is None else d.get("reason")
+        log(f"  ОШИБКА драфтер {tag}, попытка {attempt}: {why} — см. {home}/{tag}.out")
+        shelve((outp, logp), attempt)
+    raise RoleError(f"драфтер {tag}: {why}")
 
 
 def filtrator(a, view, home, tag, finding_file, index, seed):
@@ -188,17 +223,23 @@ def filtrator(a, view, home, tag, finding_file, index, seed):
                 return ends[-1]
             os.remove(p)                                   # оборванная сессия — заново
         return None
-    e = end()
-    if e is None:
-        if a.dry_plumbing:
-            fake_filtrator(view, home, tag, finding_file, index)
-        else:
-            role(a, D, f"{M}/probes/1204/filtrator.py", ["--view", view, "--finding", finding_file, "--index", str(index),
-                                                          "--tag", tag, "--home", home, "--seed", str(seed),
-                                                          "--stand", a.fstand], f"{home}/{tag}.out")
+    for attempt in (1, 2):
         e = end()
-    if e is None:
-        return "error", "нет записи end в логе фильтратора"
+        if e is None:
+            if a.dry_plumbing:
+                fake_filtrator(view, home, tag, finding_file, index)
+            else:
+                role(a, D, f"{M}/probes/1204/filtrator.py", ["--view", view, "--finding", finding_file, "--index", str(index),
+                                                              "--tag", tag, "--home", home, "--seed", str(seed),
+                                                              "--stand", a.fstand], f"{home}/{tag}.out")
+            e = end()
+        if e is not None and not broken(e.get("reason")):
+            break
+        why = "нет записи end в логе" if e is None else e.get("reason")
+        log(f"  ОШИБКА фильтратор {tag}, попытка {attempt}: {why} — см. {home}/{tag}.out")
+        shelve(glob.glob(f"{home}/logs/*_{tag}.jsonl"), attempt)
+    else:
+        raise RoleError(f"фильтратор {tag}: {why}")
     reps = e.get("reports") or []
     if not reps:
         return "error", f"фильтратор кончил без тикета и без отказа ({e.get('reason')})"
@@ -234,22 +275,27 @@ def writers(a, view, home, n, ticket_file, branch):
     for k in range(1, CHAIN + 1):
         tag = f"{a.name}_t{n:02d}_w{k}"                     # имя графа в теге: оценщик кладёт свои файлы по тегу сессии
         logp, diff, summ = f"{home}/logs/{tag}.jsonl", f"{home}/out/{tag}.diff", f"{home}/out/{tag}.summary.json"
-        if not os.path.exists(summ):                        # сводка пишется последней: без неё сессия — заново
-            shutil.rmtree(f"{home}/work/{tag}", ignore_errors=True)
-            cmd = ["--repo", f"{a.out}/repo", "--branch", branch]
-            if prev:
-                cmd += ["--prev-diff", prev[0], "--prev-log", prev[1]]
-            cmd += ["--bench", SHORT[a.bench], "--view", view, "--full-view", view, "--ticket", ticket_file, "--tag", tag,
-                    "--home", home, "--seed", str(a.seed), "--stand", a.wstand, "--lint", f"{M}/editor/lint"]
-            log(f"  писатель {tag} на {branch}: старт")
-            if a.dry_plumbing:
-                fake_writer(a, view, home, tag, n, k)
-            else:
-                role(a, W, f"{M}/probes/1205/graph_writer.py", cmd, f"{home}/{tag}.out")
-        if not os.path.exists(summ):
-            errs.append(f"{tag}: нет сводки сессии (сессия упала)")
-            log(f"  ОШИБКА {errs[-1]} — см. {home}/{tag}.out")
-            continue                                        # следующий писатель — от прежнего состояния
+        for attempt in (1, 2):
+            if not os.path.exists(summ):                    # сводка пишется последней: без неё сессия — заново
+                shutil.rmtree(f"{home}/work/{tag}", ignore_errors=True)
+                cmd = ["--repo", f"{a.out}/repo", "--branch", branch]
+                if prev:
+                    cmd += ["--prev-diff", prev[0], "--prev-log", prev[1]]
+                cmd += ["--bench", SHORT[a.bench], "--view", view, "--full-view", view, "--ticket", ticket_file, "--tag", tag,
+                        "--home", home, "--seed", str(a.seed), "--stand", a.wstand, "--lint", f"{M}/editor/lint"]
+                log(f"  писатель {tag} на {branch}: старт")
+                if a.dry_plumbing:
+                    fake_writer(a, view, home, tag, n, k)
+                else:
+                    role(a, W, f"{M}/probes/1205/graph_writer.py", cmd, f"{home}/{tag}.out")
+            why = end_reason(logp) if os.path.exists(summ) else None
+            if why is not None and not broken(why):
+                break
+            why = "нет сводки сессии" if why is None else why
+            log(f"  ОШИБКА писатель {tag}, попытка {attempt}: {why} — см. {home}/{tag}.out")
+            shelve((summ, logp, diff), attempt)
+        else:
+            raise RoleError(f"писатель {tag}: {why}")
         if '"type": "review"' not in open(logp).read():
             errs.append(f"{tag}: сессия кончилась без единого вердикта оценщика")
             log(f"  ОШИБКА {errs[-1]}")
@@ -294,10 +340,6 @@ def expand(a, tree, save, nid):
         fs, ex["drafters"] = [], []
         for r in runs:
             found, why = drafter(a, view, rh, f"d_{r}", r, a.seed)
-            if found is None:
-                log(f"  ОШИБКА драфтер d_{r}: нет файла находок — см. {rh}/d_{r}.out")
-                ex["drafters"].append({"run": r, "findings": None, "error": "нет файла находок"})
-                continue
             ex["drafters"].append({"run": r, "findings": len(found), "reason": why})
             fs += [{"run": r, "index": i, "event": f["event"], "description": f["description"], "state": None}
                    for i, f in enumerate(found, 1)]
@@ -343,7 +385,7 @@ def expand(a, tree, save, nid):
         if src is None:
             f["state"] = "no ok"
             g(repo, "checkout", "-q", "-f", node["branch"])
-            g(repo, "branch", "-D", branch)                      # ветка без принятой правки — не узел
+            g(repo, "branch", "-D", branch, ok=False)            # ветка без принятой правки — не узел (повтор при возобновлении — не ошибка)
             log(f"{nid} тикет {n:02d}: Ok нет после {k} писателей — ветка {branch} удалена")
             save()
             continue
@@ -369,23 +411,23 @@ def expand(a, tree, save, nid):
 # ---------- слияние
 
 def merge(a, tree, save, level, cycle):
-    """4 узла уровня -> develop: первая ветка как есть, остальные — git merge и сессия 9B. -> узел-корень следующего круга."""
+    """4 листа круга (level — все листья) -> develop: первая ветка как есть, остальные — git merge и сессия 9B.
+    -> узел-корень следующего круга."""
     repo, nodes = f"{a.out}/repo", tree["nodes"]
     mg = tree["merges"].setdefault(str(cycle), {"picked": None, "done": [], "sessions": []})
     if mg["picked"] is None:
-        rng = random.Random(f"{a.seed}/merge/{cycle}")
-        by_parent = {}
-        for c in level:
-            by_parent.setdefault(nodes[c]["parent"], []).append(c)
-        pick = [rng.choice(v) for v in by_parent.values()]             # по одному ребёнку от каждого родителя
-        rest = [c for c in level if c not in pick]
-        rng.shuffle(rest)
-        pick = sorted((pick + rest)[:WIDTH], key=lambda c: nodes[c]["ticket"])
+        rng = random.Random(f"{a.seed}/merge/{cycle}")                 # автор 05.12: «4 узла какие попало»
+        pick = sorted(rng.sample(sorted(level), WIDTH), key=lambda c: nodes[c]["ticket"])
         mg["picked"] = pick
         save()
     pick = mg["picked"]
     branches = [nodes[c]["branch"] for c in pick]
-    log(f"круг {cycle}: слияние {pick} (ветки {branches}); остальные узлы уровня выбрасываются")
+    for x in branches:                                                 # «главное чтобы никто не был прямым предком другому»
+        for y in branches:
+            if x != y and subprocess.run(GIT + ["merge-base", "--is-ancestor", x, y], cwd=repo, env=GENV).returncode == 0 \
+                    and not mg["done"]:
+                raise RuntimeError(f"слияние: {x} — предок {y}")
+    log(f"круг {cycle}: слияние {pick} (ветки {branches}); остальные листья выбрасываются: {[c for c in level if c not in pick]}")
     home = f"{a.out}/merge/c{cycle}"
     root_view = f"{a.out}/nodes/c{cycle}"
     for i, (c, b) in enumerate(zip(pick, branches)):
@@ -398,21 +440,29 @@ def merge(a, tree, save, level, cycle):
         else:
             tag = f"{a.name}_m{cycle}_{i}"
             logp, work = f"{home}/logs/{tag}.jsonl", f"{home}/work/{tag}"
-            if not session_done(logp):
-                shutil.rmtree(work, ignore_errors=True)
-                log(f"  слияние {tag}: {b} -> develop, сессия 9B")
-                args = ["--repo", repo, "--branch", b, "--visible", ",".join(branches), "--bench", SHORT[a.bench],
-                        "--view", root_view, "--full-view", root_view, "--tag", tag, "--home", home, "--seed", str(a.seed),
-                        "--stand", a.wstand, "--lint", f"{M}/editor/lint"]
-                if a.dry_plumbing:
-                    fake_merge(a, home, tag, b, branches)
-                else:
-                    role(a, W, f"{M}/probes/1205/graph_merge.py", args, f"{home}/{tag}.out")
-            if not session_done(logp):
-                raise RuntimeError(f"слияние {tag}: сессия не кончилась — см. {home}/{tag}.out")
+            for attempt in (1, 2):
+                if not session_done(logp):
+                    shutil.rmtree(work, ignore_errors=True)
+                    log(f"  слияние {tag}: {b} -> develop, сессия 9B")
+                    args = ["--repo", repo, "--branch", b, "--visible", ",".join(branches), "--bench", SHORT[a.bench],
+                            "--view", root_view, "--full-view", root_view, "--tag", tag, "--home", home, "--seed", str(a.seed),
+                            "--stand", a.wstand, "--lint", f"{M}/editor/lint"]
+                    if a.dry_plumbing:
+                        fake_merge(a, home, tag, b, branches)
+                    else:
+                        role(a, W, f"{M}/probes/1205/graph_merge.py", args, f"{home}/{tag}.out")
+                why = end_reason(logp)
+                if why is not None and not broken(why):
+                    break
+                why = "нет записи end в логе" if why is None else why
+                log(f"  ОШИБКА слияние {tag}, попытка {attempt}: {why} — см. {home}/{tag}.out")
+                shelve((logp,), attempt)
+            else:
+                raise RoleError(f"слияние {tag}: {why}")
             marks = subprocess.run(["grep", "-rlE", "^(<<<<<<<|>>>>>>>) ", f"{work}/src"], capture_output=True, text=True).stdout.split()
-            g(work, "add", "-A", "src")
-            g(work, "commit", "-q", "-m", f"Merge branch '{b}' into develop")
+            if os.path.exists(f"{work}/.git/MERGE_HEAD"):              # возобновление после коммита: коммитить уже нечего
+                g(work, "add", "-A", "src")
+                g(work, "commit", "-q", "-m", f"Merge branch '{b}' into develop")
             g(repo, "fetch", "-q", work, "develop")
             g(repo, "merge", "-q", "--ff-only", "FETCH_HEAD")
             mg["sessions"].append({"tag": tag, "branch": b, "conflict_markers_left": [os.path.relpath(m, work) for m in marks]})
@@ -470,7 +520,7 @@ def fake_writer(a, view, home, tag, n, k):
     p = sorted(x for x in glob.glob(f"{home}/work/{tag}/src/*.py") if not x.endswith("bridge.py"))[n % 2]
     open(p, "a").write(f"\n\ndef change_{n}_{k}():\n    # note\n    return {n}\n")
     open(f"{home}/out/{tag}.diff", "w").write("x\n")
-    open(f"{home}/out/{tag}.summary.json", "w").write("{}")
+    open(f"{home}/out/{tag}.summary.json", "w").write('{"editor": {"end": "finish"}}')
     open(f"{home}/logs/{tag}.jsonl", "w").write(
         json.dumps({"type": "review", "parts": [{"part": "code", "verdict": "Ok" if ok else "Failed"}]}) + "\n" + '{"type": "end"}\n')
 
@@ -532,27 +582,33 @@ def main():
             measure(a, tree, save, root)
             if cycle > a.cycles:
                 raise Stop(f"пройдено кругов: {a.cycles}")
-            level = [root]
+            live, dead = [root], []            # листья круга: нераскрытые узлы и узлы без детей («мёртвые ветки»)
             while True:
-                kids, empty = [], []
-                for n in level:
+                kids = []
+                for n in live:
                     ks = expand(a, tree, save, n)
                     kids += ks
                     if not ks:
-                        empty.append(n)
-                if empty:      # автор 05.12: «если 0 -- просто остановимся и смотрим»; уровень перед этим дораскрыт [моё]
-                    raise Stop(f"ни одной правки с Ok у узлов {empty} — смотреть")
-                if len(kids) >= WIDTH:
+                        dead.append(n)
+                        log(f"{n}: ни одной правки с Ok — лист")
+                if len(dead) + len(kids) >= WIDTH:
                     break
+                if not kids:
+                    raise Stop(f"все листья остановились, не набрав {WIDTH}: {dead} — выходим из графа")
                 for c in kids:
                     measure(a, tree, save, c)
-                level = kids
-            merge(a, tree, save, kids, cycle)
+                live = kids
+            merge(a, tree, save, dead + kids, cycle)
             cycle += 1
     except Stop as e:
         tree["end"] = str(e)
         save()
         log(f"СТОП: {e}")
+    except RoleError as e:
+        tree["end"] = f"сбой роли: {e}"
+        save()
+        log(f"СТОП: сбой роли — {e}; состояние не тронуто, возобновление повторит эту сессию")
+        sys.exit(3)
     except BaseException as e:
         tree["end"] = f"ошибка: {type(e).__name__}: {e}"[:500]
         save()

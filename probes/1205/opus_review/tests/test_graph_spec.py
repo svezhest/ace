@@ -101,20 +101,37 @@ class ZeroOk(unittest.TestCase):
         self.assertEqual([c[1] for c in g.of("measure")], ["c1"])
         self.assertEqual(g.of("merge"), [])
 
-    def test_s08_zero_ok_stops_without_expanding_siblings(self):
-        """Цитата автора (tree-v3, «(05.12 17:08)»): «если 0 -- просто остановимся и смотрим»; раньше, «Узел без единой
-        Ok-правки» (02.12): «Для первого пробного запуска — остановиться и прочитать». Уровень из двух узлов, первый
-        (n01) не дал ни одного Ok — граф должен остановиться, а не раскрывать второй узел (n02: три драфтера, фильтраторы,
-        до трёх писателей на тикет — часы стенда). Карточка GR1 записала обратное как «моё, автором не сказано»."""
+    def test_s08_dead_leaf_does_not_stop_the_graph(self):
+        """Цитата автора (tree-v3, 05.12 19:40, перекрывает «если 0 -- просто остановимся» от 17:08): «продолжаем
+        раскрывать, несмотря на мертвую ветку (лист) … собираем просто 4 узла какие попало. главное чтобы никто не был
+        прямым предком другому». Первый ребёнок корня не дал ни одного Ok — он лист; второй раскрывается, граф доходит
+        до слияния четырёх листьев, среди которых нет предка другого. (Прежний тест s08 ждал остановки сразу.)"""
         def writer(nid, n, k):
-            return "ok" if nid == "c1" else "fail"
+            return "fail" if nid == "n01" else "ok"
         g = Graph(writer=writer, **ALL_OK)
         log, err = g.run()
-        self.assertIsNone(err)
+        self.assertIsNone(err, log[-2000:])
         t = g.tree()
-        first, second = sorted(kids_of(t, "c1"))
-        self.assertEqual(kids_of(t, first), [])
-        self.assertEqual(g.of("drafter", second), [], f"после нуля Ok у {first} раскрыт ещё и {second}")
+        self.assertEqual(kids_of(t, "n01"), [])
+        self.assertTrue(g.of("drafter", "n02"), "после мёртвого листа n01 узел n02 не раскрыт")
+        picked = t["merges"]["1"]["picked"]
+        self.assertEqual(len(picked), 4)
+        for c in picked:
+            self.assertEqual(kids_of(t, c), [], f"{c} в слиянии, а у него есть дети")
+        anc = lambda c: [] if t["nodes"][c]["parent"] is None else [t["nodes"][c]["parent"]] + anc(t["nodes"][c]["parent"])
+        for c in picked:
+            self.assertFalse(set(anc(c)) & set(picked), f"в слиянии предок узла {c}")
+
+    def test_s08b_all_leaves_dead_below_four_exits(self):
+        """Цитата автора (tree-v3, 05.12 19:40): «если уже все листы остановились, не набрав 4, мы выходим из дерева».
+        У корня два ребёнка, оба без единого Ok: два листа, раскрывать нечего — граф встаёт без слияния."""
+        g = Graph(writer=lambda nid, n, k: "ok" if nid == "c1" else "fail", **ALL_OK)
+        log, err = g.run()
+        self.assertIsNone(err, log[-2000:])
+        t = g.tree()
+        self.assertIn("листья остановились", t["end"] or "")
+        self.assertEqual(g.of("merge"), [])
+        self.assertEqual(t["merges"], {})
 
 
 class OneOk(unittest.TestCase):
@@ -167,18 +184,14 @@ class Coverage(unittest.TestCase):
 
 
 class MergePick(unittest.TestCase):
-    def test_s12_one_child_from_every_parent(self):
-        """Цитата автора (tree-v3, «Круг», п. 4, 02.12): «Каждая измеренная линия попадает в слияние: «криво косо но
-        проблемы были рассмотрены»»; там же: «по одному ребёнку от каждого родителя … остальные — случайно из
-        братьев»; 16:50: «при слиянии сливаем 4 ветки итоговые, остальные выбрасываем». Уровень из трёх родителей
-        (у первого ребёнка корня один Ok, у второго два), у каждого из трёх по два ребёнка: в слиянии по ребёнку от
-        каждого из трёх."""
+    def test_s12_any_four_leaves_none_an_ancestor(self):
+        """Цитата автора (tree-v3, 05.12 19:40): «собираем просто 4 узла какие попало. главное чтобы никто не был прямым
+        предком другому» — перекрывает «по одному ребёнку от каждого родителя» (Круг, 02.12; прежний тест s12).
+        Три родителя на уровне, шесть листьев: в слиянии четыре листа, ни один не предок другого, остальные выброшены."""
         cnt = Counter()
 
         def writer(nid, n, k):
             cnt[nid] += 1
-            if nid == "c1":
-                return "ok"
             if nid == "n01":                      # первый ребёнок корня даёт одного внука
                 return "ok" if cnt[nid] == 1 else "fail"
             return "ok"
@@ -186,14 +199,16 @@ class MergePick(unittest.TestCase):
         log, err = g.run()
         self.assertIsNone(err, log[-2000:])
         t = g.tree()
-        level2 = sorted(kids_of(t, "n01") + kids_of(t, "n02"))
-        self.assertEqual(len(level2), 3)
         picked = t["merges"]["1"]["picked"]
         self.assertEqual(len(picked), 4)
-        self.assertEqual({t["nodes"][c]["parent"] for c in picked}, set(level2))
-        measured = {c[1] for c in g.of("measure")}
-        for c in level2:
-            self.assertIn(c, measured)
+        anc = lambda c: [] if t["nodes"][c]["parent"] is None else [t["nodes"][c]["parent"]] + anc(t["nodes"][c]["parent"])
+        for c in picked:
+            self.assertEqual(kids_of(t, c), [])
+            self.assertFalse(set(anc(c)) & set(picked))
+        leaves = [c for c in t["nodes"] if t["nodes"][c]["cycle"] == 1 and not kids_of(t, c)]
+        for c in leaves:
+            if c not in picked:
+                self.assertTrue(t["nodes"][c].get("dropped"), f"лист {c} не в слиянии и не выброшен")
 
 
 class Drafters(unittest.TestCase):

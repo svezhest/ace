@@ -104,7 +104,7 @@ class Review(unittest.TestCase):
         оценщика не выдаётся писателю как отказ правке. Код: part code — verdict None, писатель получает «It does not
         accept it yet» с пустым «The reviewer's answer», правку надо менять наугад (check без изменений кончает сессию)."""
         r, _ = self.review("empty")
-        self.assertEqual(r["calls"], 2)
+        self.assertEqual(r["calls"], 4)       # 05.12 после правки: вызов и добор, затем один повтор с другим зерном
         self.assertNotIn("does not accept", r["text"], r["text"])
 
     def test_e08_unclosed_thinking_is_not_ok(self):
