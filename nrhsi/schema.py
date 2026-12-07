@@ -14,20 +14,19 @@ Validator = jsonschema.validators.extend(
 
 
 def problems(value, schema):
-    """-> a line for each thing wrong, the place in the value first: "runs[0].steps: [] should be non-empty".
-    A value of the wrong type is named for its type only."""
     errors = sorted(Validator(schema).iter_errors(value), key=lambda error: list(error.absolute_path))
-    of_wrong_type = {tuple(error.absolute_path) for error in errors if error.validator == "type"}
-    return [place(error) + message(error) for error in errors
-            if error.validator == "type" or tuple(error.absolute_path) not in of_wrong_type]
+    places_of_wrong_type = {tuple(error.absolute_path) for error in errors if error.validator == "type"}
+    said_once_about_a_value_of_wrong_type = [
+        error for error in errors
+        if error.validator == "type" or tuple(error.absolute_path) not in places_of_wrong_type]
+    return [place(error) + message_with_long_value_cut(error) for error in said_once_about_a_value_of_wrong_type]
 
 
 def place(error):
     return f"{error.json_path[2:]}: " if error.absolute_path else ""
 
 
-def message(error):
-    """The validator's message; a long value it starts with is cut."""
+def message_with_long_value_cut(error):
     value = repr(error.instance)
     if len(value) > VALUE_SHOWN and error.message.startswith(value):
         return value[:VALUE_SHOWN] + "…" + error.message[len(value):]

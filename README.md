@@ -32,8 +32,8 @@ of the benchmark; the logs of those runs, next to `src/`, are everything the rol
 | evaluate | evaluator, on every `check` | the change and what it does to the recorded runs when they are replayed | Ok or Failed, with the reason | `nrhsi/agents/evaluator.py`, `nrhsi/replay/` |
 | merge | merger, one per branch | develop with a branch merged by git, conflicts and all | `src/` that parses and has no conflict markers | `nrhsi/agents/merger.py`, `nrhsi/graph/merge.py` |
 
-A change the evaluator accepts becomes a child node. A node gets at most 2 children; when a cycle has 4 leaves,
-4 of them are merged into develop — the best one first, as it is, every next one by git and a merger session with
+A change the evaluator accepts becomes a child node. A node gets at most 2 children; when a cycle has 4 leaves — or
+fewer, when no leaf can be expanded further — they are merged into develop — the best one first, as it is, every next one by git and a merger session with
 up to 3 independent attempts. The merged develop is measured and is the root of the next cycle.
 
 The evaluator never runs the benchmark. It replays the recorded runs of the node on the changed harness, the

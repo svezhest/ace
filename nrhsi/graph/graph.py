@@ -14,13 +14,10 @@ from nrhsi.graph.repo import Repo
 
 
 class Stop(Exception):
-    """The graph ends here; the message is the reason."""
+    pass
 
 
 class Graph:
-    """`nodes`: id -> {parent, branch, commit, level, cycle, number, score, …}; c1, c2, … are the roots of the cycles,
-    nNN is the node made by ticket NN. Everything is saved to OUT/graph.json after every step."""
-
     def __init__(self, options):
         self.options = options
         self.out = os.path.realpath(options.out)
@@ -42,23 +39,23 @@ class Graph:
         print(f"{time.strftime('%d.%m %H:%M:%S')} {message}", flush=True)
 
     def view(self, node_id):
-        """The node as the roles see it: README.md, src/, logs/."""
         return f"{self.out}/nodes/{node_id}"
 
-    def check_stop(self):
-        """A file OUT/STOP ends the graph before the next session or measurement it would start."""
+    def stop_if_asked(self):
         if os.path.exists(f"{self.out}/STOP"):
             raise Stop("the file STOP")
 
-    def session(self, role, home, tag, arguments):
-        return sessions.run(role, home, tag, arguments, self.log, before_start=self.check_stop)
+    def session(self, role, home, tag, arguments, attempt=1):
+        seed_of_this_attempt = self.options.seed + attempt - 1
+        of_every_session = ["--bench", self.bench.name, "--repo", self.repo.path, "--stand", self.options.stand,
+                            "--seed", str(seed_of_this_attempt)]
+        return sessions.run(role, home, tag, of_every_session + arguments, self.log, before_start=self.stop_if_asked)
 
     @staticmethod
     def root_id(cycle):
         return f"c{cycle}"
 
     def add_root(self, cycle, **more):
-        """A cycle starts at the head of develop -> the id of its root."""
         self.nodes[self.root_id(cycle)] = {"parent": None, "branch": "develop", "level": 0, "cycle": cycle,
                                            "number": len(self.nodes), "score": None, **more}
         return self.root_id(cycle)
@@ -77,7 +74,7 @@ class Graph:
             self.cycles()
         except Stop as stop:
             self.end(str(stop))
-        except sessions.RoleError as error:
+        except sessions.SessionKeepsFailing as error:
             self.end(f"a role failed: {error}; the state is untouched, a restart runs that session again")
             raise SystemExit(3)
         except BaseException as error:
@@ -96,22 +93,21 @@ class Graph:
             measure(self, root)
             if cycle > self.options.cycles:
                 raise Stop(f"cycles done: {self.options.cycles}")
-            root = merge(self, self.expand_until_leaves(root), cycle)
+            root = merge(self, self.expand_until_enough_leaves(root), cycle)
             cycle += 1
 
-    def expand_until_leaves(self, root):
-        """Expands the nodes of the cycle one by one, level by level, until there are LEAVES_PER_MERGE leaves:
-        nodes not expanded yet and nodes that got no child. A node is measured just before it is expanded."""
-        waiting, childless = [root], []
-        while len(waiting) + len(childless) < LEAVES_PER_MERGE:
-            if not waiting:
-                raise Stop(f"every leaf is childless and there are fewer than {LEAVES_PER_MERGE}: {childless}")
-            node_id = waiting.pop(0)
+    def expand_until_enough_leaves(self, root):
+        not_expanded_yet, childless = [root], []
+        while not_expanded_yet and len(not_expanded_yet) + len(childless) < LEAVES_PER_MERGE:
+            node_id = not_expanded_yet.pop(0)
             measure(self, node_id)
             children = expand(self, node_id)
             if children:
-                waiting += children
+                not_expanded_yet += children
             else:
                 childless.append(node_id)
                 self.log(f"{node_id}: no accepted change — a leaf")
-        return childless + waiting
+        leaves = childless + not_expanded_yet
+        if leaves == [root]:
+            raise Stop(f"{root} is left without an accepted change: there is nothing to merge")
+        return leaves

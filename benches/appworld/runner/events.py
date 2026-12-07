@@ -7,14 +7,13 @@ the code handed to the benchmark's loop. An env message is the output of a send,
 import re
 from pathlib import Path
 
-from benches.common.events import (about_the_reply, complete, harness_message, model_event, prompt_event, prompt_files,
-                                   steps)
+from benches.common.events import (complete, harness_event_about_reply, harness_message, model_event,
+                                   names_of_prompt_files_by_text, prompt_event, steps)
 
 SLOT = re.compile(r"\{\{\s*([\w.]+)\s*\}\}")
 
 
 def slots_of(template, text):
-    """The values of the {{ x }} slots of the template in the filled text -> {name: value}, or None."""
     parts = SLOT.split(template)
     pattern = "".join(re.escape(part) if at % 2 == 0 else r"(.*?)" for at, part in enumerate(parts)) + r"\Z"
     filled = re.match(pattern, text, flags=re.DOTALL)
@@ -27,8 +26,6 @@ def slots_of(template, text):
 
 
 class Recorder:
-    """Records the bridge's calls (start, send) of one episode, with the number of model calls so far."""
-
     def __init__(self, episode, llm):
         self.calls = []
         start, send = episode.start, episode.send
@@ -46,14 +43,11 @@ class Recorder:
 
 
 class Calls:
-    """The recorded calls of the bridge, put into the log in the order they were made."""
-
     def __init__(self, calls, src):
         self.waiting = list(calls)
         self.template = (Path(src) / "starting_prompt.md").read_text()
 
     def first_start(self):
-        """-> what the first call of start filled the prompt with: the fields of the prompt event."""
         first = next((call for call in self.waiting if call["call"] == "start"), None)
         if first is None:
             return {}
@@ -65,7 +59,6 @@ class Calls:
         return {"text": start["text"]} if slots is None else {"template": "src/starting_prompt.md", "slots": slots}
 
     def made_by(self, model_calls):
-        """Takes the calls made by the time the model had replied `model_calls` times."""
         made = [call for call in self.waiting if call["after_model"] <= model_calls]
         self.waiting = [call for call in self.waiting if call["after_model"] > model_calls]
         return made
@@ -76,9 +69,6 @@ class Calls:
 
 
 def behind(message, made):
-    """Takes from `made` the calls that stand behind a message the harness added: up to the next send, if the
-    message is a user message with its output, and the starts right after it -> those calls; None if the message
-    is the harness's own."""
     send = next((call for call in made if call["call"] == "send"), None)
     if send is None or message["role"] != "user" or (send["out"] or "") not in (message.get("content") or ""):
         return None
@@ -90,8 +80,7 @@ def behind(message, made):
 
 
 def events(conversation, recorder, end, src, replies, requests):
-    """replies: as the model client returned them; requests: the conversation at each call of the model (copies)."""
-    files, calls = prompt_files(src), Calls(recorder.calls, src)
+    files, calls = names_of_prompt_files_by_text(src), Calls(recorder.calls, src)
     log = [{**prompt_event(requests, conversation), **calls.first_start()}]
     log += calls.events(calls.made_by(0))
     for number, step in enumerate(steps(requests, replies, conversation), 1):
@@ -101,7 +90,7 @@ def events(conversation, recorder, end, src, replies, requests):
         if step.history is not None:
             log += calls.events(made) + [{"event": "harness", "history": step.history}]
             continue
-        log += about_the_reply(step, model)
+        log += harness_event_about_reply(step, model)
         for message in step.added:
             calls_behind = behind(message, made)
             if calls_behind is None:

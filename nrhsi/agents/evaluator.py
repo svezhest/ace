@@ -12,6 +12,7 @@ from nrhsi.replay.report import Change
 WHAT = {"code": "the change to the code of the harness, with the recorded runs replayed on it",
         "prompt": "the change to what the model gets before its first step (the prompt)",
         "replay": "the change, with the recorded runs replayed on it"}
+NOTHING_TO_REVIEW = "skip"
 NOT_ACCEPTED = "The reviewer checked your change against the observation. It does not accept it yet."
 REPLAY_DID_NOT_END = (
     "Replaying the recorded runs on the changed src/ did not finish within {minutes} minutes. The replay only takes "
@@ -25,11 +26,6 @@ NO_DIFFERENCE = (
 
 @dataclass
 class Review:
-    """The evaluator's answers on one state of src/, as they are kept in the writer's log.
-
-    A part is {part, verdict, content}: the code or the prompt, Ok / Failed / None (no verdict in the answer) /
-    skip (nothing to review in this part)."""
-
     record: dict
 
     @property
@@ -45,14 +41,13 @@ class Review:
         return bool(self.record.get("no_answer"))
 
     def not_accepted(self):
-        return [part for part in self.parts if part["verdict"] not in ("Ok", "skip")]
+        return [part for part in self.parts if part["verdict"] not in ("Ok", NOTHING_TO_REVIEW)]
 
     def accepted_line(self):
         accepted = [WHAT[part["part"]] for part in self.parts if part["verdict"] == "Ok"]
         return ["The reviewer accepted " + " and ".join(accepted) + "."] if accepted else []
 
     def for_writer(self):
-        """The result of the writer's check."""
         if self.accepted:
             return "Finished."
         if self.no_answer:
@@ -69,7 +64,6 @@ class Review:
                             "Change src/ with edit where the reviewer points, then call check again."])
 
     def for_next_writer(self):
-        """What the next writer of the chain is told about the change it inherits."""
         answers = [answer_on(part) for part in self.not_accepted() if part.get("content")]
         return "\n\n".join(answers + self.accepted_line())
 
@@ -79,9 +73,6 @@ def answer_on(part):
 
 
 class Evaluator(BasicAgent):
-    """Reads the replay of the node's recorded runs on the changed src/ (the code part) and what the model gets
-    before its first step, before and after (the prompt part)."""
-
     role = "evaluator"
     request_extra = {"prompt_cache": "read"}
     request_timeout_seconds = 3600
@@ -93,24 +84,24 @@ class Evaluator(BasicAgent):
         self.task_protocol, self.view, self.inputs_dir = task_protocol, view, inputs_dir
 
     def review(self, src, ticket, label, call):
-        """-> Review of src/ against the ticket. `label` names the files with what the evaluator read, and by it
-        the earlier events shown in the code part are picked: the same label shows the same events."""
         record = {"type": "review", "call": call, "stand": self.stand.name, "parts": []}
-        observation, named = tickets.text(ticket), tickets.runs(ticket)
+        observation, named_runs = tickets.text(ticket), tickets.runs(ticket)
         try:
             change = Change(self.task_protocol, self.view, src)
-            inputs = {"code": change.code_part(observation, named, seed=label),
-                      "prompt": change.prompt_part(observation, named[0])}
+            inputs = {"code": change.code_part(observation, named_runs, seed=label),
+                      "prompt": change.prompt_part(observation, named_runs)}
         except subprocess.TimeoutExpired as replay:
             content = REPLAY_DID_NOT_END.format(minutes=int(replay.timeout) // 60)
             record["parts"] = [{"part": "replay", "verdict": "Failed", "content": content}]
             return Review(record)
         if not any(inputs.values()):
-            content = NO_DIFFERENCE.format(s="" if len(named) == 1 else "s", runs=", ".join(map(str, sorted(named))))
+            content = NO_DIFFERENCE.format(s="" if len(named_runs) == 1 else "s",
+                                           runs=", ".join(map(str, sorted(named_runs))))
             record["parts"] = [{"part": "code", "verdict": "Failed", "content": content, "no_difference": True}]
             return Review(record)
         for part, text in inputs.items():
-            record["parts"].append(self.verdict_on(part, text, label) if text else {"part": part, "verdict": "skip"})
+            record["parts"].append(self.verdict_on(part, text, label) if text
+                                   else {"part": part, "verdict": NOTHING_TO_REVIEW})
         asked = Review(record).not_accepted()
         if asked and not any(part["content"].strip() or part["verdict"] == "Failed" for part in asked):
             record["no_answer"] = True
@@ -121,36 +112,37 @@ class Evaluator(BasicAgent):
         open(os.path.join(self.inputs_dir, f"{label}_{part}.txt"), "w").write(text)
         started, calls = time.time(), 0
         for seed in self.seeds:
-            content, usage, asked = self.answer(prompts.text(f"evaluator/{part}.md"), text,
-                                                self.notes[f"ask_verdict_{part}"], seed)
-            calls += asked
+            content, usage, requests_made = self.answer(prompts.text(f"evaluator/{part}.md"), text,
+                                                        self.notes[f"ask_verdict_{part}"], seed)
+            calls += requests_made
             if verdict_in(content):
                 break
         return {"part": part, "verdict": verdict_in(content), "sec": round(time.time() - started, 1),
                 "chars_in": len(text), "content": content, "usage": usage, "calls": calls}
 
-    def answer(self, system, text, ask_verdict, seed):
-        """-> (answer, usage, requests made). An answer without a verdict is asked to end with one."""
+    def answer(self, system, text, request_for_verdict, seed):
         messages = [{"role": "system", "content": system}, {"role": "user", "content": text}]
         reply = self.ask(messages, seed)
         first = without_thinking(reply.content)
         if verdict_in(first):
             return first, reply.usage, 1
-        messages += [{"role": "assistant", "content": first}, {"role": "user", "content": ask_verdict}]
+        messages += [{"role": "assistant", "content": first}, {"role": "user", "content": request_for_verdict}]
         reply = self.ask(messages, seed + self.follow_up_seed)
         second = without_thinking(reply.content)
-        return (first.rstrip() + "\n" + second.lstrip()) if first.strip() else second, reply.usage, 2
+        both = (first.rstrip() + "\n" + second.lstrip()) if first.strip() else second
+        return both, reply.usage, 2
+
+
+CLOSED_THINKING, CUT_OFF_THINKING = re.compile(r"<think>.*?</think>", re.S), re.compile(r"<think>.*\Z", re.S)
+VERDICT_WORD = r"(?:Ok|OK|Failed|FAILED)"
+CHOICE_OF_THE_ANSWER_FORM = rf"\**\s*(?:or|/)\s*\**{VERDICT_WORD}"
+VERDICT = re.compile(rf"Verdict\**\s*:?\s*\**\s*({VERDICT_WORD})\b(?!{CHOICE_OF_THE_ANSWER_FORM})")
 
 
 def without_thinking(text):
-    """An answer may begin with reasoning in <think>…</think>, closed or cut off."""
-    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
-    return re.sub(r"<think>.*\Z", "", text, flags=re.S)
+    return CUT_OFF_THINKING.sub("", CLOSED_THINKING.sub("", text or ""))
 
 
 def verdict_in(answer):
-    """-> "Ok", "Failed", or None: the last "Verdict: …" of the answer that is not the form's own "Ok or Failed"."""
-    verdicts = re.findall(
-        r"Verdict\**\s*:?\s*\**\s*(Ok|OK|Failed|FAILED)\b(?!\**\s*(?:or|/)\s*\**(?:Ok|OK|Failed|FAILED))",
-        without_thinking(answer))
+    verdicts = VERDICT.findall(without_thinking(answer))
     return verdicts[-1].capitalize() if verdicts else None

@@ -1,10 +1,11 @@
 {
   "name": "gigachat4",
-  "doc": "GigaChat-4 708B at cloud.ru through stands/giga_proxy.py, which listens where a gateway would. The parameters of the roles are those of ornith9b. The service neither switches thinking off nor counts it in max_tokens, and a reply at temperature 0 does not repeat. The roles count their context against the same window as on the local stand; the model's own is 1,000,000 tokens.",
+  "doc": "GigaChat-4 708B at cloud.ru through stands/giga_proxy.py, which listens where a gateway would. The roles send their requests through their harness for the service (nrhsi/agents/gigachat.py); the harness being improved sends its own as they are. The parameters of the roles are those of ornith9b. The service neither switches thinking off nor counts it in max_tokens, and a reply at temperature 0 does not repeat. The roles count their context against the same window as on the local stand; the model's own is 1,000,000 tokens.",
   "model": "GigaChat/GigaChat-4-708B-A41",
   "served_model": "GigaChat-4-708B-A41B",
   "context_window": 131072,
   "remote": "https://foundation-models.api.cloud.ru/v1",
+  "roles_harness": "gigachat",
   "gateways": {
     "main": {
       "port": 8190,

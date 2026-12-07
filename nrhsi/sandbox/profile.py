@@ -7,12 +7,12 @@ from nrhsi.git import GIT_HOME
 from nrhsi.sandbox.paths import BIN, PYTHON, RUNS, SITE, interpreter
 from nrhsi.sandbox.utilities import BUILTINS
 
-written = []
+profiles_to_remove = []
 
 
 @atexit.register
 def remove_written():
-    for path in written:
+    for path in profiles_to_remove:
         try:
             os.unlink(path)
         except OSError:
@@ -20,11 +20,10 @@ def remove_written():
 
 
 def write(root, scratch, programs):
-    """-> the path of the profile for a session in `root`; the file is removed when this process ends."""
     handle, path = tempfile.mkstemp(prefix="nrhsi_", suffix=".sb")
     with os.fdopen(handle, "w") as file:
         file.write(text(root, scratch, programs))
-    written.append(path)
+    profiles_to_remove.append(path)
     return path
 
 

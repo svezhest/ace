@@ -27,8 +27,7 @@ NOT_ON_THIS_MACHINE = [
 
 # ---- a program that read nothing
 
-def nothing_to_read(line, printed_nothing):
-    """-> the note about a command that waits for input no one gives it, or None. Here stdin is always empty."""
+def note_on_waiting_for_input(line, printed_nothing):
     input_somewhere = bool(re.search(r"<(?![(<])", line.text))
     for command in line.commands:
         if command.piped or command.input_redirected:
@@ -39,21 +38,21 @@ def nothing_to_read(line, printed_nothing):
                 return ("`read` got no input: nothing is piped into it and there is no other input here. "
                         "Pipe a list into the loop, e.g. ls logs | while read f; do ...; done")
             continue
-        files = file_operands(command.words)
+        files = input_file_arguments(command.words)
         if files is None:
             continue
         if not files or files == ["-"]:
             return (f"`{program}` was given no file and nothing was piped into it, so it read nothing (input comes only "
                     f"from files and pipes here). Name the file, e.g. {WITH_FILE.get(program, program + ' FILE')}")
-        note = perhaps_empty(files, program, line.text) if printed_nothing else None
+        note = note_if_file_names_may_be_empty(files, program, line.text) if printed_nothing else None
         if note:
             return note
     return None
 
 
-def perhaps_empty(files, program, text):
-    """Every file is named by a variable or a substitution: if that was empty, the program read stdin."""
-    if not all(re.fullmatch(r"\$\{?[A-Za-z_]\w*\}?|" + SUBSTITUTED, file) for file in files):
+def note_if_file_names_may_be_empty(files, program, text):
+    all_named_by_variables = all(re.fullmatch(r"\$\{?[A-Za-z_]\w*\}?|" + SUBSTITUTED, file) for file in files)
+    if not all_named_by_variables:
         return None
     first = files[0]
     if first == SUBSTITUTED:
@@ -66,8 +65,7 @@ def perhaps_empty(files, program, text):
             f"files and pipes); check it, e.g. echo \"[{shown}]\"")
 
 
-def file_operands(words):
-    """-> the arguments of the program that name its input files; None if it does not read stdin without them."""
+def input_file_arguments(words):
     program = words[0]
     if program not in READ_STDIN_WITHOUT_FILE:
         return None
@@ -110,7 +108,6 @@ def not_on_this_machine(stderr):
 # ---- a long output
 
 def clip(output, line, root, capped):
-    """-> (what the model is shown, whether it was cut). A cut output ends with how to read the rest."""
     if len(output) <= SHOWN_CHARS and not capped:
         return output, False
     shown = output[:SHOWN_CHARS]
@@ -137,7 +134,6 @@ def clip(output, line, root, capped):
 
 
 def piped_into(reader, typed):
-    """-> how to run the same command again with its output piped into `reader`."""
     command = typed.strip().rstrip(";").strip()
     if not command or "\n" in command or "#" in command or len(command) > 200:
         return f"run the same command again with `| {reader}` added at the end (wrap it as {{ ...; }} if it has several parts)"
@@ -148,7 +144,6 @@ def piped_into(reader, typed):
 
 @dataclass
 class FileLines:
-    """The lines of one file that a command prints."""
     path: str       # from the directory
     before: int     # lines of the file above the first printed one
     last: int       # the number of the last printed line
@@ -156,8 +151,6 @@ class FileLines:
 
 
 def lines_of_one_file(line, root):
-    """-> FileLines if all the line does is print lines of one file of the directory: cat, sed -n 'A,Bp', head or
-    tail, perhaps after cd. Then the note can name the lines shown and the command that prints the next ones."""
     typed = line.typed
     if not line.commands or "|" in typed or "$" in typed.replace("$p'", "") or "`" in typed:
         return None
@@ -169,31 +162,37 @@ def lines_of_one_file(line, root):
         if words[0] != "cd" or len(words) != 2:
             return None
         directory = os.path.normpath(os.path.join(directory, words[1].replace("~", root, 1)))
-    file, before, last, from_end = file_and_range(printing) or (None, 0, None, None)
-    if not file or file.startswith("-") or re.search(r"[*?\[{~]", file):
+    part = part_of_file_printed_by(printing)
+    if not part or part.file.startswith("-") or re.search(r"[*?\[{~]", part.file):
         return None
-    path = os.path.normpath(os.path.join(directory, file))
+    path = os.path.normpath(os.path.join(directory, part.file))
     if not path.startswith(root + "/") or not os.path.isfile(path):
         return None
     total = count_lines(path)
     if total is None:
         return None
-    if from_end is not None:
-        before = max(0, total - from_end)
-    return FileLines(os.path.relpath(path, root), before, min(last or total, total), total)
+    counted_from_end = part.lines_from_end is not None
+    before = max(0, total - part.lines_from_end) if counted_from_end else part.lines_above
+    return FileLines(os.path.relpath(path, root), before, min(part.last_line or total, total), total)
 
 
-def file_and_range(words):
-    """-> (file, lines above the first printed one, the last printed line if it is given, lines counted from the end
-    if they are); None if the command is not one of the four."""
+@dataclass
+class PartOfFile:
+    file: str
+    lines_above: int = 0
+    last_line: int | None = None
+    lines_from_end: int | None = None
+
+
+def part_of_file_printed_by(words):
     program, arguments = words[0], words[1:]
     if program == "cat" and len(arguments) == 1:
-        return arguments[0], 0, None, None
+        return PartOfFile(arguments[0])
     if program == "sed" and len(arguments) == 3 and arguments[0] == "-n":
         span = re.fullmatch(r"(\d+)(?:,(\d+|\$))?p", arguments[1])
         if span:
             first, last = span.group(1), span.group(2) or span.group(1)
-            return arguments[2], int(first) - 1, None if last == "$" else int(last), None
+            return PartOfFile(arguments[2], lines_above=int(first) - 1, last_line=None if last == "$" else int(last))
     if program in ("head", "tail"):
         count = "10"
         if len(arguments) >= 2 and arguments[0] == "-n":
@@ -202,15 +201,14 @@ def file_and_range(words):
             count, arguments = arguments[0].lstrip("-n"), arguments[1:]
         if len(arguments) == 1 and re.fullmatch(r"\+?\d+", count):
             if program == "head":
-                return arguments[0], 0, None, None
+                return PartOfFile(arguments[0])
             if count.startswith("+"):
-                return arguments[0], int(count[1:]) - 1, None, None
-            return arguments[0], 0, None, int(count)
+                return PartOfFile(arguments[0], lines_above=int(count[1:]) - 1)
+            return PartOfFile(arguments[0], lines_from_end=int(count))
     return None
 
 
 def count_lines(path):
-    """-> the number of lines; None for a file too big to count."""
     lines, size, last_byte = 0, 0, b""
     with open(path, "rb") as file:
         while chunk := file.read(1 << 20):

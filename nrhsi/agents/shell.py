@@ -7,16 +7,11 @@ SHELL_TOOLS = ("bash", "runs")
 
 
 class ShellAgent(MultiStepAgent):
-    """bash runs a command line in the sandbox; runs is the program `runs` called as a tool.
-
-    After `bash_limit` calls the shell closes and the final turns start; the model is told `bash_warning` calls
-    before that."""
-
     programs = ()
     scratch = False
     bash_limit = None
-    bash_warning = 3
-    refused_commands_count = True
+    warn_at_bash_calls_left = 3
+    count_refused_commands = True
     tool_examples = {}
 
     def open_sandbox(self, root):
@@ -32,29 +27,38 @@ class ShellAgent(MultiStepAgent):
     def programs_line(self):
         return ", ".join(sorted(self.sandbox.programs))
 
-    def tool_bash(self, arguments, result, called_as="bash"):
-        if self.final_left or self.stats["bash_calls"] >= self.bash_limit:
+    def validate(self, name, arguments):
+        if name == "runs" and isinstance(arguments, dict):
+            arguments = runs.single_values_as_lists(arguments)
+        return super().validate(name, arguments)
+
+    def refuse_call(self, name, problems):
+        text = super().refuse_call(name, problems)
+        return self.refused(text) if name in SHELL_TOOLS else text
+
+    def tool_bash(self, arguments, call_record, called_as="bash"):
+        if self.final_turns_left or self.stats["bash_calls"] >= self.bash_limit:
             return self.shell_closed(called_as)
-        return self.with_limit_warning(self.run_command(arguments.get("command"), result))
+        return self.with_limit_warning(self.run_command(arguments["command"], call_record))
 
-    def tool_runs(self, arguments, result):
-        return self.tool_bash({"command": runs.command(arguments)}, result, called_as="runs")
+    def tool_runs(self, arguments, call_record):
+        return self.tool_bash({"command": runs.as_command_line(arguments)}, call_record, called_as="runs")
 
-    def run_command(self, command, result):
-        if not isinstance(command, str) or not command.strip():
+    def run_command(self, command, call_record):
+        if not command.strip():
             return self.refused("Error: bash needs a 'command' string.")
         key = " ".join(command.split())
         if key in self.seen_commands:
             return self.refused(self.repeated(key))
         output = self.sandbox.run(command)
-        if output.ran or self.refused_commands_count:
+        if output.ran or self.count_refused_commands:
             self.stats["bash_calls"] += 1
         self.seen_commands[key] = (self.stats["tool_calls"], output.shown)
-        result.update(ok=output.ok, full_chars=len(output.full), truncated=output.truncated)
+        call_record.update(ok=output.ok, full_chars=len(output.full), truncated=output.truncated)
         return output.shown
 
     def refused(self, text):
-        if self.refused_commands_count:
+        if self.count_refused_commands:
             self.stats["bash_calls"] += 1
         return text
 
@@ -68,14 +72,14 @@ class ShellAgent(MultiStepAgent):
         return f"Error: {called_as} is no longer available; this command was not run."
 
     def with_limit_warning(self, shown):
-        if (not self.warned_about_limit and not self.final_left
-                and self.stats["bash_calls"] == self.bash_limit - self.bash_warning):
+        if (not self.warned_about_limit and not self.final_turns_left
+                and self.stats["bash_calls"] == self.bash_limit - self.warn_at_bash_calls_left):
             self.warned_about_limit = True
-            shown += f"\n\n[note: {self.bash_warning} bash calls left.]"
+            shown += f"\n\n[note: {self.warn_at_bash_calls_left} bash calls left.]"
         return shown
 
-    def limit_reached(self):
-        return super().limit_reached() or ("bash limit" if self.stats["bash_calls"] >= self.bash_limit else None)
+    def reached_limit(self):
+        return super().reached_limit() or ("bash limit" if self.stats["bash_calls"] >= self.bash_limit else None)
 
     def unknown_tool(self, name):
         program = name.split()[0] if name.split() else ""

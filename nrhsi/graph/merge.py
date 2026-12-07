@@ -11,31 +11,25 @@ MERGE_ATTEMPTS = 3
 
 
 def merge(graph, leaves, cycle):
-    """LEAVES_PER_MERGE leaves, picked at random, go into develop; the other leaves are dropped
-    -> the id of the next cycle's root, the merged develop.
-
-    The best branch goes first and is taken as it is (develop is its ancestor); every next one is merged by git
-    and a merger session. Best: by its own score if it was measured, else its parent's; then the deeper one."""
     nodes, repo = graph.nodes, graph.repo
     progress = graph.state["merges"].setdefault(str(cycle), {"picked": None, "done": [], "sessions": []})
     if progress["picked"] is None:
-        picked = random.Random(f"{graph.options.seed}/merge/{cycle}").sample(sorted(leaves), LEAVES_PER_MERGE)
-        progress["picked"] = sorted(picked, key=lambda leaf: best_first(nodes, leaf))
+        picked_at_random = random.Random(f"{graph.options.seed}/merge/{cycle}").sample(
+            sorted(leaves), min(LEAVES_PER_MERGE, len(leaves)))
+        progress["picked"] = sorted(picked_at_random, key=lambda leaf: best_first(nodes, leaf))
         graph.save()
     picked = progress["picked"]
     branches = [nodes[node_id]["branch"] for node_id in picked]
     if not progress["done"]:
-        for older in branches:
-            for newer in branches:
-                if older != newer and repo.is_ancestor(older, newer):
-                    raise RuntimeError(f"merge: {older} is an ancestor of {newer}")
+        check_no_branch_holds_another(repo, branches)
     graph.log(f"cycle {cycle}: merging {picked} (branches {branches}); "
               f"leaves dropped: {[leaf for leaf in leaves if leaf not in picked]}")
     for position, (node_id, branch) in enumerate(zip(picked, branches)):
         if node_id in progress["done"]:
             continue
         repo.checkout("develop")
-        if position == 0:
+        is_the_best = position == 0
+        if is_the_best:
             repo.fast_forward(branch)
             graph.log(f"  {branch} -> develop: fast-forward (the first branch)")
         elif not merge_branch(graph, cycle, position, branch, branches, progress):
@@ -52,23 +46,28 @@ def merge(graph, leaves, cycle):
     return root
 
 
+def check_no_branch_holds_another(repo, branches):
+    for older in branches:
+        for newer in branches:
+            if older != newer and repo.is_ancestor(older, newer):
+                raise RuntimeError(f"merge: {older} is an ancestor of {newer}")
+
+
 def best_first(nodes, node_id):
     node = nodes[node_id]
-    score = node["score"] if node["score"] is not None else nodes[node["parent"]]["score"]
+    was_measured = node["score"] is not None
+    score = node["score"] if was_measured else nodes[node["parent"]]["score"]
     return -score, -node["level"], node["ticket_number"]
 
 
 def merge_branch(graph, cycle, position, branch, branches, progress):
-    """Independent merger sessions, each from a clean git merge and with its own seed, until one leaves src/ that
-    can be committed; the last attempt has the softer goal -> whether the branch is now in develop."""
     home = f"{graph.out}/merge/c{cycle}"
     for attempt in range(1, MERGE_ATTEMPTS + 1):
         tag = f"{graph.name}_m{cycle}_{position}" + (f"_k{attempt}" if attempt > 1 else "")
+        is_the_last_attempt = attempt == MERGE_ATTEMPTS
         graph.log(f"  merger {tag}: {branch} -> develop, attempt {attempt}")
-        graph.session("merger", home, tag, [
-            "--repo", graph.repo.path, "--branch", branch, "--visible", ",".join(branches),
-            "--seed", str(graph.options.seed + attempt - 1), "--stand", graph.options.stand,
-            *(["--soft"] if attempt == MERGE_ATTEMPTS else [])])
+        graph.session("merger", home, tag, attempt=attempt, arguments=[
+            "--branch", branch, "--visible", ",".join(branches), *(["--soft"] if is_the_last_attempt else [])])
         work = work_copy_path(home, tag)
         problems = check.problems(work)
         progress["sessions"].append({"tag": tag, "branch": branch, "attempt": attempt, "problems": problems})

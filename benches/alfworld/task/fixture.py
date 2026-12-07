@@ -40,8 +40,6 @@ WORKING_DIRECTORY = threading.Lock()    # the task reads its split file from the
 
 
 class Lines(logging.Handler):
-    """Keeps what the task logs."""
-
     def __init__(self):
         super().__init__(logging.INFO)
         self.lines = []
@@ -60,7 +58,6 @@ def ensure_logic(data_root):
 
 
 def chat_messages(history):
-    """TaskWorker: split_history + model_dump — the chat messages, without reward items."""
     messages = []
     for item in history:
         item = getattr(item, "root", item)
@@ -71,9 +68,6 @@ def chat_messages(history):
 
 
 class Task:
-    """Bench side of one episode. start() and interact(reply) return what TaskWorker returns to the agent:
-    {"messages": new chat messages, "status": the task's status, "finish": bool}."""
-
     def __init__(self, game, data_root):
         from agentbench_alfworld import ALFWorld
         self.data_root = str(data_root)
@@ -115,7 +109,6 @@ class Task:
         await self.session.controller.env_finish(output)
 
     def pull(self, agent_output):
-        """Hands the task the agent's output and waits for what the task says next."""
         answer = asyncio.run_coroutine_threadsafe(self.session.controller.agent_pull(agent_output), self.loop).result()
         messages = chat_messages(answer.history[answer.history_ptr:])
         self.env_steps += sum(message.get("role") == "tool" for message in messages)
@@ -130,7 +123,6 @@ class Task:
         return self.pull(AgentOutput(messages=[reply]))
 
     def end_of(self, status):
-        """How the task ended the episode, from its status and its log; no evaluation."""
         if REPEAT_LOG in self.log.lines:
             return {"reason": "error", "status": status, "detail": "repeated action"}
         if status == SampleStatus.TASK_LIMIT_REACHED.value:
@@ -141,16 +133,13 @@ class Task:
             return {"reason": "step limit", "status": status, "detail": f"the game's limit of {self.game_limit} actions"}
         return {"reason": "finished", "status": status}
 
-    def won(self):
-        """The task's result (reward) — for results.jsonl only, never for the agent."""
+    def won(self):    # for results.jsonl only, never for the agent
         result = self.final.result if self.final else None
         return isinstance(result, dict) and result.get("result") == 1
 
     def close(self):
-        """The harness may stop before the task ends the episode (an error, the context, the wall clock): then
-        the task is cancelled as TaskWorker cancels a session (AgentOutput CANCELLED -> AgentCancelledException
-        in the task), so that its thread ends; otherwise it would wait for the agent forever."""
-        if self.final is None and self.started:
+        the_harness_stopped_before_the_task = self.final is None and self.started
+        if the_harness_stopped_before_the_task:    # cancelled as TaskWorker cancels a session: else its thread waits forever
             try:
                 self.pull(AgentOutput(status=AgentOutputStatus.CANCELLED))
             except Exception:  # noqa: BLE001

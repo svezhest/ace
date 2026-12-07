@@ -24,6 +24,7 @@ from pathlib import Path
 from nrhsi.stand import Stand
 
 BENCHES = Path(__file__).resolve().parent.parent
+WALL_LIMITS_BEFORE_THE_PROCESS_IS_KILLED = 2    # the wall limit is checked at a call of the model; a harness may never call it
 
 
 
@@ -39,14 +40,39 @@ def src_hash(src):
     return digest.hexdigest()[:16]
 
 
-def in_episode_process(play, job):
+def in_episode_process(play, job, result_goes_to):
     sys.dont_write_bytecode = True
-    return play(job)
+    try:
+        result = play(job)
+    except Exception:
+        result = runner_error(job, traceback.format_exc())
+    result_goes_to.send(result)
+
+
+def episode_in_own_process(play, job):
+    spawn = multiprocessing.get_context("spawn")
+    result_comes_from, result_goes_to = spawn.Pipe(duplex=False)
+    process = spawn.Process(target=in_episode_process, args=(play, job, result_goes_to))
+    process.start()
+    result_goes_to.close()
+    longest_episode = job["wall_limit"] * WALL_LIMITS_BEFORE_THE_PROCESS_IS_KILLED
+    try:
+        if result_comes_from.poll(longest_episode):
+            return result_comes_from.recv()
+        process.kill()
+        return runner_error(job, f"the episode did not end within {longest_episode}s and its process was killed")
+    except EOFError:
+        return runner_error(job, "the process of the episode ended without a result")
+    finally:
+        process.join()
+
+
+def runner_error(job, detail):
+    return {"run": job["run"], "ok": False, "reason": "runner error", "events": [],
+            "meta": {"run": job["run"], "task": job["task"], "detail": detail}}
 
 
 def main(bench, play, draw=sample, prepare=None, job_fields=None):
-    """draw(tasks of the split, n, seed) -> the tasks to run; prepare(out) — once, before the episodes;
-    job_fields(out, run) -> what play needs in a job besides run, task, src, gen, wall_limit."""
     splits = json.loads((BENCHES / bench / "splits.json").read_text())
     given = arguments(bench, splits)
     out = Path(given.out).resolve()
@@ -63,7 +89,7 @@ def main(bench, play, draw=sample, prepare=None, job_fields=None):
         prepare(out)
     info = {"tag": given.tag, "src_hash": src_hash(out / "src"), "split": given.split, "seed": given.seed, "n": len(tasks),
             "tasks": tasks, "workers": given.workers, "started": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "stand": stand.checked(["executor"]), "gen": generation}
+            "stand": stand.check_against_profile(["executor"]), "gen": generation}
     (out / "run.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info), flush=True)
 
@@ -98,21 +124,12 @@ def arguments(bench, splits):
 
 
 def play_all(play, jobs, workers, out):
-    """Every job in a process of its own, `workers` at a time; an episode is saved as soon as it ends
-    -> the results in the order of the runs. An episode that broke the runner is a failed run."""
     results, started = [], time.time()
-    spawn = multiprocessing.get_context("spawn")
-    with concurrent.futures.ProcessPoolExecutor(workers, mp_context=spawn, max_tasks_per_child=1) as pool:
-        episodes = {pool.submit(in_episode_process, play, job): job for job in jobs}
+    with concurrent.futures.ThreadPoolExecutor(workers) as waiting_for_episodes:
+        episodes = [waiting_for_episodes.submit(episode_in_own_process, play, job) for job in jobs]
         for episode in concurrent.futures.as_completed(episodes):
-            try:
-                result = episode.result()
-            except Exception:
-                job = episodes[episode]
-                result = {"run": job["run"], "ok": False, "reason": "runner error", "events": [],
-                          "meta": {"run": job["run"], "task": job["task"], "detail": traceback.format_exc()}}
-            results.append(result)
-            save_episode(out, result, time.time() - started)
+            results.append(episode.result())
+            save_episode(out, results[-1], time.time() - started)
     return sorted(results, key=lambda result: result["run"])
 
 

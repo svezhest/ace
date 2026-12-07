@@ -16,20 +16,18 @@ EARLIER_REPLIES = ((15, 10), (10, 5), (7, 3))    # (replies back, spread): one r
 
 
 def read_src(src):
-    """-> {"src/FILE": text}"""
     files = {}
     for folder, _, names in os.walk(src):
         if "__pycache__" in folder:
             continue
         for name in names:
             path = os.path.join(folder, name)
-            files[os.path.relpath(path, os.path.dirname(src))] = open(path).read()
+            name_from_src = os.path.relpath(path, os.path.dirname(src))
+            files[name_from_src] = open(path).read()
     return files
 
 
-def replay(protocol, files, logs):
-    """Replays every run of logs/ on the src/ made of `files`, in a process of its own
-    -> {run: {difference, prompt}}; subprocess.TimeoutExpired if the harness does not end."""
+def replay_in_own_process(protocol, files, logs):
     with tempfile.TemporaryDirectory() as folder:
         for name, text in files.items():
             path = os.path.join(folder, name)
@@ -41,14 +39,12 @@ def replay(protocol, files, logs):
 
 
 class Change:
-    """src/ as the writer left it, against src/ of the node, on the node's recorded runs."""
-
     def __init__(self, protocol, view, changed_src):
         self.protocol, self.logs = protocol, os.path.join(view, "logs")
         self.original, self.changed = read_src(os.path.join(view, "src")), read_src(changed_src)
-        self.replays = replay(protocol, self.changed, self.logs)
+        self.replays = replay_in_own_process(protocol, self.changed, self.logs)
         self.replayed = sorted(self.replays, key=int)
-        self.moved = [run for run in self.replayed if self.replays[run]["difference"]]
+        self.runs_going_differently = [run for run in self.replayed if self.replays[run]["difference"]]
         self.prompt_changed_in = [run for run in self.replayed if self.replays[run]["prompt"]]
 
     def diff(self):
@@ -60,18 +56,16 @@ class Change:
         return "".join(lines)
 
     def only_prompt_changes(self):
-        """All the edit does in the recorded runs is change the prompt, and its code, if any, has a part in that.
-        (Code that changes nothing in the runs still goes to the evaluator, as the code part.)"""
-        if not self.prompt_changed_in or self.moved:
+        if not self.prompt_changed_in or self.runs_going_differently:
             return False
-        code_alone = ({name: text for name, text in self.changed.items() if not name.endswith(".md")}
-                      | {name: text for name, text in self.original.items() if name.endswith(".md")})
-        if code_alone == self.original:
+        code_change_alone = ({name: text for name, text in self.changed.items() if not name.endswith(".md")}
+                             | {name: text for name, text in self.original.items() if name.endswith(".md")})
+        if code_change_alone == self.original:
             return True
-        return any(run["prompt"] for run in replay(self.protocol, code_alone, self.logs).values())
+        replays_of_code_change_alone = replay_in_own_process(self.protocol, code_change_alone, self.logs)
+        return any(run["prompt"] for run in replays_of_code_change_alone.values())
 
-    def code_part(self, observation, named, seed):
-        """The diff and the replay of every run; None if there is nothing but a change of the prompt."""
+    def code_part(self, observation, named_runs, seed):
         if self.only_prompt_changes():
             return None
         note = ""
@@ -82,13 +76,14 @@ class Change:
         return "\n\n".join([
             observation.strip(),
             "## The edit (diff against the original src/)\n```diff\n" + self.diff().rstrip() + "\n```",
-            "## Replay of all recorded runs with the edited src/\n" + note + self.replay_section(named, seed)])
+            "## Replay of all recorded runs with the edited src/\n" + note + self.replay_section(named_runs, seed)])
 
-    def prompt_part(self, observation, run):
-        """What the model gets before its first step in `run`, before and after; None if it is the same."""
-        prompt = self.replays[str(run)]["prompt"]
-        if not prompt:
+    def prompt_part(self, observation, named_runs):
+        if not self.prompt_changed_in:
             return None
+        changed_and_named = [str(run) for run in named_runs if str(run) in self.prompt_changed_in]
+        run = (changed_and_named or self.prompt_changed_in)[0]
+        prompt = self.replays[run]["prompt"]
         return "\n\n".join([
             observation.strip(),
             f"## What the model gets before its first step in run {run}, before the edit\n"
@@ -98,7 +93,7 @@ class Change:
 
     def replay_section(self, named, seed):
         named = {str(run) for run in named}
-        moved = list(self.moved)
+        moved = list(self.runs_going_differently)
         head = (f"{len(self.replayed)} runs replayed with the edited src/. {len(moved)} go differently from the log: runs "
                 f"{', '.join(moved) or 'none'}. The other {len(self.replayed) - len(moved)} go exactly as in the log. Each "
                 "run is replayed up to the first place where the edited harness does something different from the log.")
@@ -126,12 +121,11 @@ class Change:
         return "\n\n".join(blocks + [self.run_block(run, run in named, seed) for run in moved])
 
     def replies_before_difference(self, run):
-        """A difference in what the model sees at call K comes after reply K-1; any other comes after the last call made."""
         difference = self.replays[run]["difference"]
-        return difference["call"] - 1 if difference["kind"] == "model" else difference["call"] or 0
+        is_in_what_the_model_sees_at_this_call = difference["kind"] == "model"
+        return difference["call"] - 1 if is_in_what_the_model_sees_at_this_call else difference["call"] or 0
 
     def run_block(self, run, is_named, seed):
-        """The events of the log around the place where the run now goes differently, and the difference."""
         text = self.replays[run]["difference"]["text"]
         events, total, _ = runs.program.read_events(self.logs, run)
         replies = [event.number for event in events if event.kind == "model"]
@@ -171,7 +165,6 @@ class Change:
 
 
 def conversation_chars(log_path):
-    """-> (chars of everything said in the run, chars said before each reply of the model)"""
     total, before_reply = 0, []
     for line in open(log_path):
         event = json.loads(line)

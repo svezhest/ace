@@ -24,10 +24,6 @@ def is_context_error(text):
 
 
 class Client:
-    """A benchmark's client says what a request holds (body) and how long it may take (timeout), what of the answer
-    is the reply (message), which failures end the episode at once (on_failure, on_refusal) and how long to wait
-    before the next attempt."""
-
     def __init__(self, generation, wall_limit):
         self.url, self.generation = generation["url"].rstrip("/") + "/chat/completions", generation
         self.deadline = time.time() + wall_limit

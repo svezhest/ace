@@ -10,13 +10,13 @@ DEFINITIONS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
 
 def docstrings(tree):
-    """-> [(node, docstring)]: every module, class and function that has a docstring, with it."""
     found = []
     for node in ast.walk(tree):
         if isinstance(node, DEFINITIONS) and node.body:
-            first = node.body[0]
-            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
-                found.append((node, first))
+            docstring = node.body[0]
+            if (isinstance(docstring, ast.Expr) and isinstance(docstring.value, ast.Constant)
+                    and isinstance(docstring.value.value, str)):
+                found.append((node, docstring))
     return found
 
 
@@ -27,7 +27,6 @@ def without_docstrings(tree):
 
 
 def strip(source):
-    """AssertionError if a docstring shares its lines with code, or the stripped text would not mean the same."""
     lines = source.split("\n")
     comment_at = {token.start[0]: token.start[1] for token in tokenize.generate_tokens(io.StringIO(source).readline)
                   if token.type == tokenize.COMMENT}
@@ -36,8 +35,10 @@ def strip(source):
         first, last = lines[docstring.lineno - 1], lines[docstring.end_lineno - 1]
         if docstring.end_lineno in comment_at:
             last = last[:comment_at[docstring.end_lineno]]
-        assert docstring.col_offset == len(first) - len(first.lstrip()), docstring.lineno
-        assert docstring.end_col_offset == len(last.rstrip().encode()), docstring.end_lineno
+        code_before_it = docstring.col_offset != len(first) - len(first.lstrip())
+        code_after_it = docstring.end_col_offset != len(last.rstrip().encode())
+        assert not code_before_it, docstring.lineno
+        assert not code_after_it, docstring.end_lineno
         docstring_lines.update(range(docstring.lineno, docstring.end_lineno + 1))
     kept = []
     for number, line in enumerate(lines, 1):
@@ -55,7 +56,6 @@ def strip(source):
 
 
 def with_pass_in_empty_bodies(text):
-    """A function whose body was only a docstring gets `pass`."""
     while True:
         try:
             ast.parse(text)
@@ -69,15 +69,14 @@ def with_pass_in_empty_bodies(text):
 
 
 def strip_folder(src):
-    """Strips every .py file of src/ in place -> the files left as they were, with the reason."""
-    left = []
+    not_stripped = []
     for name in sorted(os.listdir(src)):
         if name.endswith(".py"):
             path = os.path.join(src, name)
             try:
                 stripped = strip(open(path).read())
             except (AssertionError, SyntaxError, tokenize.TokenError, IndexError) as error:
-                left.append(f"{name}: {type(error).__name__} {error}")
+                not_stripped.append(f"{name}: {type(error).__name__} {error}")
                 continue
             open(path, "w").write(stripped)
-    return left
+    return not_stripped

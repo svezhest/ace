@@ -12,6 +12,11 @@ How to read the scores:
 - a node without a score is a change the evaluator accepted that has not been measured: a node is measured when its
   turn to be expanded comes, the root of a cycle always;
 - no node was measured on the val or test split;
+- the graphs below ran on the code before two corrections, and their numbers are not comparable with runs after them:
+  the GigaChat proxy rewrote the history of tool calls for the harness being improved too (in `sw_1206_sci`, 2,921 of
+  its 22,615 requests; in `gg_1206_app` and `gg_1206_alf`, none) — it is now a plain transport; and the replay of
+  runs of the "reply" protocol reported differences that were not there when a hook had blocked a reply (in
+  `sw_1206_sci`, 26 of the 440 runs of its nodes replayed on their own `src/`), which the evaluator of that graph saw;
 - the stand profiles are named as in the linked commits; in this branch there is one profile per model
   (`stands/ornith9b.json`, `stands/gigachat4.json`).
 
@@ -20,7 +25,7 @@ How to read the scores:
 | `graph2_app` | AppWorld | Ornith 1.5 9B (MLX, 8 bit), local | c1 10/40 → c2 10/40 | 10 | 8 | running |
 | `graph2_alf` | ALFWorld | Ornith 1.5 9B (MLX, 8 bit), local | c1 25/40 | 5 | 2 | running |
 | `gg_1206_app` | AppWorld | GigaChat-4 708B, cloud.ru | c1 21/40 → c2 33/40 (23/40) | 27 | 9 | stopped after 1 cycle (the limit it was started with) |
-| `gg_1206_alf` | ALFWorld | GigaChat-4 708B, cloud.ru | c1 37/40 → c2 40/40 | 7 | 6 | stopped: every leaf was left without an accepted change before there were 4 |
+| `gg_1206_alf` | ALFWorld | GigaChat-4 708B, cloud.ru | c1 37/40 → c2 40/40 | 7 | 6 | stopped: c2 solved 40/40, no failed run was left to work on |
 | `sw_1206_sci` | ScienceWorld | GigaChat-4 708B, cloud.ru | c1 18/40 → c2 18/40 → c3 19/40 | 43 | 17 | stopped by hand on 07.12.2026 22:38 |
 
 c1 is the starting harness; cN is the merge of the leaves of cycle N−1.

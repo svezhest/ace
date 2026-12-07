@@ -33,8 +33,7 @@ command(){ if [[ $1 == -v || $1 == -V ]]; then shift; /usr/bin/which "$@"; else 
 """
 
 
-def prelude(root, programs):
-    """-> the shell functions put before a command line: one over each program that takes paths."""
+def path_mapping_functions(root, programs):
     functions = []
     for program in sorted(programs - NO_PATH_ARGUMENTS):
         run = f"{GIT_READ_ONLY} {GIT}" if program == "git" else f"command {program}"
@@ -44,12 +43,11 @@ def prelude(root, programs):
     return "__R='" + root.replace("'", "'\\''") + "'\n" + PATH_ARGUMENTS + "\n".join(functions) + "\n" + runs
 
 
-def command_text(line):
-    """-> the command line as bash gets it: |& spelled out (bash 3.2 has none), a redirect to /scratch/x led to
-    scratch/x of the directory."""
+def text_for_bash(line):
     text = line.text
-    changes = [(at, 2, " 2>&1 |") for at in line.pipes_with_stderr] + [(at, 0, '"$__R"') for at in line.scratch_from_root]
-    for at, length, replacement in sorted(changes, reverse=True):
+    pipes_spelled_out = [(at, len("|&"), " 2>&1 |") for at in line.pipes_with_stderr]    # bash 3.2 has no |&
+    scratch_inside_root = [(at, 0, '"$__R"') for at in line.scratch_from_root]
+    for at, length, replacement in sorted(pipes_spelled_out + scratch_inside_root, reverse=True):
         text = text[:at] + replacement + text[at + length:]
     return text
 

@@ -11,16 +11,17 @@ SEARCH_PATH = f"{BIN}:/usr/bin:/bin"         # where the shell of the sandbox fi
 
 
 def interpreter():
-    """bin/python3 is a link to the interpreter of the sandbox (nrhsi.sandbox.setup makes it): `launcher` is the file
-    it leads to, `app` the binary a framework build starts from it, `home` where the standard library is."""
     if not os.path.islink(PYTHON):
         raise SystemExit(f"{BIN} is not built: run python3 -m nrhsi.sandbox.setup")
     launcher = os.path.realpath(PYTHON)
-    if ".framework/" not in launcher:
+    if ".framework/" in launcher:
+        version = os.path.dirname(os.path.dirname(launcher))
+        home = os.path.dirname(os.path.dirname(version))
+        app = os.path.join(version, "Resources/Python.app/Contents/MacOS/Python")
+        assert home.endswith(".framework") and os.path.isfile(app), (launcher, app)
+    else:
         assert os.path.isfile(launcher), launcher
-        return {"launcher": launcher, "app": launcher, "home": os.path.dirname(os.path.dirname(launcher))}
-    version = os.path.dirname(os.path.dirname(launcher))
-    framework = os.path.dirname(os.path.dirname(version))
-    app = os.path.join(version, "Resources/Python.app/Contents/MacOS/Python")
-    assert framework.endswith(".framework") and os.path.isfile(app), (launcher, app)
-    return {"launcher": launcher, "app": app, "home": framework}
+        app, home = launcher, os.path.dirname(os.path.dirname(launcher))
+    return {"launcher": launcher,    # the file bin/python3 leads to
+            "app": app,              # the binary a framework build starts from the launcher
+            "home": home}            # where the standard library is

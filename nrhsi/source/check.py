@@ -21,7 +21,6 @@ def conflict_lines(text):
 
 
 def problems(root):
-    """What keeps src/ of the working copy `root` from being accepted as it is -> [a line per file]."""
     found = []
     for folder, folders, files in os.walk(os.path.join(root, "src")):
         folders[:] = sorted(inner for inner in folders if inner != "__pycache__")

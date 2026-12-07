@@ -19,15 +19,13 @@ sys.path.insert(0, str(RUNNER.parent.parent.parent))
 from benches.appworld.runner.events import Recorder, events  # noqa: E402
 from benches.appworld.runner.llm import Client  # noqa: E402
 from benches.common import runner  # noqa: E402
-from benches.common.episode import harness_of, how_it_ended, result, run_harness  # noqa: E402
+from benches.common.episode import bridge_and_harness_of, how_it_ended, record_of_episode, run_harness  # noqa: E402
 
 APPWORLD = Path(os.environ.get("APPWORLD_DIR") or Path.home() / "Projects" / "appworld")
 START_SECONDS = 300
 
 
 class Benchmark:
-    """The AppWorld process of one episode."""
-
     def __init__(self, task, experiment, root, log_path):
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
@@ -55,8 +53,7 @@ class Benchmark:
         with urllib.request.urlopen(urllib.request.Request(self.url + path, data=data), timeout=timeout) as response:
             return json.loads(response.read())
 
-    def evaluation(self):
-        """AppWorld's own evaluation of the task; ends the process."""
+    def evaluate_and_end_process(self):
         return self.post("/finish", {})
 
     def close(self):
@@ -70,7 +67,7 @@ class Benchmark:
 
 
 def play(job):
-    bridge, harness = harness_of(job["src"])
+    bridge, harness = bridge_and_harness_of(job["src"])
     started = time.time()
     llm = Client(job["gen"], job["wall_limit"])
     benchmark = Benchmark(job["task"], job["experiment"], job["appworld_root"], job["env_log"])
@@ -78,7 +75,7 @@ def play(job):
         episode = bridge.Episode(benchmark.url)
         recorder = Recorder(episode, llm)
         conversation, reason, detail = run_harness(harness, bridge, episode, llm)
-        evaluation = benchmark.evaluation()
+        evaluation = benchmark.evaluate_and_end_process()
     finally:
         benchmark.close()
     if evaluation["success"]:
@@ -87,7 +84,7 @@ def play(job):
         reason = "wrong result"
     elif reason is None:
         reason = how_it_ended(episode.end)
-    return result(job, started, llm, conversation, reason, detail, episode,
+    return record_of_episode(job, started, llm, conversation, reason, detail, episode,
                   events(conversation, recorder, episode.end, job["src"], llm.outputs, llm.requests),
                   evaluation=evaluation)
 

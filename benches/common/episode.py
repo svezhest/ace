@@ -8,8 +8,7 @@ from benches.common.model import EpisodeEnd
 from nrhsi.replay.recording import same
 
 
-def harness_of(src):
-    """-> (bridge, harness): the modules of src/, the harness that plays the episode."""
+def bridge_and_harness_of(src):
     sys.path.insert(0, src)
     import bridge
     import harness
@@ -17,7 +16,6 @@ def harness_of(src):
 
 
 def run_harness(harness, bridge, episode, llm):
-    """-> (the conversation, why the episode was cut short — None if it was not, the detail of that)"""
     conversation, reason, detail = None, None, ""
     try:
         conversation = harness.run(episode, bridge.guard(episode, llm))
@@ -33,7 +31,6 @@ def run_harness(harness, bridge, episode, llm):
 
 
 def how_it_ended(end):
-    """The reason of a run that neither succeeded nor was cut short, from the bridge's record of the end."""
     if end is None:
         return "harness stopped early"
     if end.get("detail") in ("repeated action", "repeated reply"):
@@ -41,8 +38,7 @@ def how_it_ended(end):
     return end["reason"]
 
 
-def result(job, started, llm, conversation, reason, detail, episode, events, **of_the_benchmark):
-    """-> what the runner keeps of the episode: its line of results.jsonl, its events, its line of meta.jsonl."""
+def record_of_episode(job, started, llm, conversation, reason, detail, episode, events, **of_the_benchmark):
     ok = reason == "success"
     prompt_tokens = [call["prompt_tokens"] or 0 for call in llm.calls]
     append_only = all(same(request, conversation[:len(request)]) for request in llm.requests)

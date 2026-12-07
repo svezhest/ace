@@ -16,7 +16,6 @@ THINK = re.compile(r"<(?:think|thinking)>(.*?)</(?:think|thinking)>(.*)", re.DOT
 
 
 def clean(message):
-    """-> the reply as the harness gets it: the content, and the reasoning apart from it."""
     reply = {"role": "assistant", "content": message.get("content")}
     reasoning = None
     if "reasoning_content" in message:

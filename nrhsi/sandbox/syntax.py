@@ -24,9 +24,7 @@ SUBSTITUTION_IN_CASE = "command substitution in a case pattern is not supported;
 
 @dataclass
 class Command:
-    """A simple command. In `text` every $(...), `...` and <(...) is SUBSTITUTED and every $((...)) is ARITHMETIC: what
-    they run is a command of its own, found before this one. ((...)) as a command is ":", a redirect is a space."""
-    text: str = ""
+    text: str = ""                      # $(...), `...`, <(...) and $((...)) run apart: here they are SUBSTITUTED, ARITHMETIC
     piped: bool = False                 # reads what the command before it prints
     process_substitution: bool = False  # has an argument <(...)
     input_redirected: bool = False      # has < FILE or a here-document
@@ -37,15 +35,12 @@ class Command:
 
 @dataclass
 class Found:
-    """What scanning a line gives; a substitution adds to the same lists."""
     commands: list = field(default_factory=list)
     pipes_with_stderr: list = field(default_factory=list)     # where each |& stands
     scratch_from_root: list = field(default_factory=list)     # where each redirect target /scratch/... stands
 
 
 class Heredocs:
-    """The here-documents of a line: each << with its word, then the text up to that word on the lines below."""
-
     def __init__(self):
         self.operators = []     # (start, end, number) of each <<WORD
         self.waiting = []       # (word, tabs stripped, quoted, number): the text has not been met yet
@@ -59,7 +54,6 @@ class Heredocs:
         self.waiting.append((single or double or bare, dash == "-", bool(single or double or backslash), number))
 
     def read_texts(self, line, start):
-        """Takes the text of every waiting here-document from the lines at `start` -> where the texts end."""
         at = start
         for word, tabs_stripped, quoted, number in self.waiting:
             lines = []
@@ -83,8 +77,6 @@ class Heredocs:
 
 
 def lift_heredocs(line, rules):
-    """-> (the line with every here-document read from a variable instead, {variable: text}).
-    bash keeps a here-document in a temporary file, and nothing can be written here."""
     if "<<" not in line:
         return line, {}
     heredocs = Heredocs()
@@ -95,6 +87,7 @@ def lift_heredocs(line, rules):
         return line, {}
     replacements = [(start, end, "") for start, end in heredocs.bodies]
     for start, end, number in heredocs.operators:
+        # bash would keep the text in a temporary file, and nothing can be written here
         from_variable = f"< <(printf '%s\\n' \"${HEREDOC_VARIABLE}{number}\")"
         replacements.append((start, end, "</dev/null" if heredocs.texts[number] is None else from_variable))
     lifted, copied = [], 0
@@ -107,8 +100,6 @@ def lift_heredocs(line, rules):
 
 
 class Scanner:
-    """Reads a line, or the inside of one $(...), `...` or <(...), and adds its commands to `found`."""
-
     def __init__(self, line, rules, found, heredocs=None, depth=0):
         if depth > MAX_NESTING:
             raise Denied(f"command substitutions are nested more than {MAX_NESTING} levels deep")
@@ -122,7 +113,6 @@ class Scanner:
         self.at_case_pattern = False
 
     def scan(self, start=0, close=None):
-        """Reads from `start` to `close`, or to the end of the line without one -> the position after it."""
         self.at = start
         while self.at < len(self.line):
             if self.at_case_pattern:
@@ -159,7 +149,7 @@ class Scanner:
         elif self.starts("$(("):
             self.replace(ARITHMETIC, arithmetic_end(line, at + 1))
         elif self.starts("$("):
-            self.replace(SUBSTITUTED, self.inside(at + 2, ")"))
+            self.replace(SUBSTITUTED, self.scan_substitution(at + 2, ")"))
         elif char == "`":
             self.replace(SUBSTITUTED, self.inside_backticks(at + 1))
         elif self.starts("${"):
@@ -183,7 +173,7 @@ class Scanner:
             self.heredoc()
         elif self.starts("<("):
             self.command.process_substitution = True
-            self.replace(SUBSTITUTED, self.inside(at + 2, ")"))
+            self.replace(SUBSTITUTED, self.scan_substitution(at + 2, ")"))
         elif self.starts(">("):
             raise Denied("output process substitution >(...) is not supported; use a pipe")
         elif char in "<>" or self.starts("&>"):
@@ -247,7 +237,6 @@ class Scanner:
         self.command = Command(piped=piped_next)
 
     def at_command_start(self):
-        """Nothing of the command has been read yet but keywords such as `if` or `then`."""
         return all(word in KEYWORDS for word in "".join(self.pieces).split())
 
     def word_here(self, word):
@@ -276,7 +265,7 @@ class Scanner:
                 at = arithmetic_end(line, at + 1)
                 inside.append(ARITHMETIC)
             elif line.startswith("$(", at):
-                at = self.inside(at + 2, ")")
+                at = self.scan_substitution(at + 2, ")")
                 inside.append(SUBSTITUTED)
             elif line[at] == "`":
                 at = self.inside_backticks(at + 1)
@@ -286,13 +275,12 @@ class Scanner:
                 at += 1
         self.replace("".join(inside) + '"', at + 1)
 
-    def inside(self, start, close):
-        """Reads a substitution that begins at `start` -> the position after its `close`."""
+    def scan_substitution(self, start, close):
         return Scanner(self.line, self.rules, self.found, self.heredocs, self.depth + 1).scan(start, close)
 
     def inside_backticks(self, start):
         already_found = len(self.found.commands)
-        end = self.inside(start, "`")
+        end = self.scan_substitution(start, "`")
         for command in self.found.commands[already_found:]:
             if command.backticks is None:
                 command.backticks = self.line[start:end - 1]
@@ -316,13 +304,13 @@ class Scanner:
         operator, target = found.groups()
         if operator == "<" and not target and self.line.startswith("<(", found.end()):
             self.command.input_redirected = True
-            self.replace(" ", self.inside(found.end() + 2, ")"))
+            self.replace(" ", self.scan_substitution(found.end() + 2, ")"))
             return
         if operator.startswith("<"):
             self.command.input_redirected = True
         elif target == "/dev/null" or operator.endswith("&") and target.isdigit():
             pass
-        elif self.rules.scratch and in_scratch(target):
+        elif self.rules.scratch and is_file_in_scratch(target):
             if target.strip("'\"").startswith("/"):
                 self.found.scratch_from_root.append(found.start(2))
         else:
@@ -383,7 +371,6 @@ class Scanner:
 
 
 def arithmetic_end(line, start):
-    """`start` is at the "((" of $((...)) or ((...)) -> the position after its "))"."""
     end = line.find("))", start)
     if end < 0:
         raise Denied("unbalanced $((")
@@ -393,7 +380,6 @@ def arithmetic_end(line, start):
 
 
 def case_pattern_end(line, at):
-    """-> the position after the ")" that ends the pattern at `at`."""
     if line[at] == "(":
         at += 1
     while at < len(line):
@@ -425,8 +411,7 @@ def case_pattern_end(line, at):
     raise Denied("a case pattern must end with ')', e.g. case \"$x\" in a*) echo yes;; *) echo no;; esac")
 
 
-def in_scratch(target):
-    """Whether the redirect target is a file in scratch/, written from the directory or as /scratch/..."""
+def is_file_in_scratch(target):
     path = target.strip("'\"")
     if not path or "$" in path or "`" in path:
         return False

@@ -14,7 +14,6 @@ class Repo:
         return git(self.path, *arguments, **options)
 
     def start(self, bench, harness=None):
-        """The first commit: the harness the graph starts from — the given folder, or what the benchmark starts from."""
         if os.path.isdir(f"{self.path}/.git"):
             return
         shutil.rmtree(self.path, ignore_errors=True)
@@ -42,16 +41,13 @@ class Repo:
         self.git("branch", "-D", branch, check=False)
 
     def fast_forward(self, to):
-        """The branch checked out moves on to `to`."""
         self.git("merge", "-q", "--ff-only", to)
 
     def take_develop_of(self, clone):
-        """develop, checked out, moves on to the develop of a clone that went on from it."""
         self.git("fetch", "-q", clone, "develop")
         self.fast_forward("FETCH_HEAD")
 
     def commit_src(self, branch, src, message):
-        """src/ of `branch` becomes the folder `src` -> whether that made a commit."""
         self.checkout(branch)
         shutil.rmtree(f"{self.path}/src")
         shutil.copytree(src, f"{self.path}/src", ignore=shutil.ignore_patterns("__pycache__"))
@@ -62,7 +58,6 @@ class Repo:
         return True
 
     def export_src(self, revision, folder):
-        """src/ of a commit or branch -> folder/src."""
         shutil.rmtree(folder, ignore_errors=True)
         os.makedirs(folder)
         subprocess.run(["tar", "-x", "-C", folder], input=archive(self.path, revision, "src"), check=True)
@@ -72,6 +67,5 @@ class Repo:
 
 
 def same_files(a, b):
-    """-> (whether the folders hold the same files, what differs)"""
     done = subprocess.run(["diff", "-r", "-q", "-x", "__pycache__", a, b], capture_output=True, text=True)
     return done.returncode == 0, done.stdout.strip()

@@ -2,10 +2,8 @@
 import os
 import re
 
-from nrhsi import schema
 from nrhsi.source import check, lint
 
-ARGUMENTS = ("path", "old_string", "new_string")
 CONTEXT_LINES = 2
 SHOWN_LINES = 80
 MATCH_WORTH_NAMING = 20
@@ -13,23 +11,20 @@ CHARS_AFTER_MATCH = 60
 
 
 class Refused(Exception):
-    """The edit is not applied: `kind` for the log, `message` for the model."""
-
     def __init__(self, kind, message):
         super().__init__(kind, message)
         self.kind, self.message = kind, message
 
 
-def apply(arguments, root, parameters):
-    """One replacement in a file of root/src -> (what the model reads, the record for the log).
-    `parameters` is the schema of the arguments, as the model was given it."""
-    record = {"path": arguments.get("path"), "old": arguments.get("old_string"), "new": arguments.get("new_string")}
+def apply(arguments, root):
+    path, old, new = arguments["path"], arguments["old_string"], arguments["new_string"]
+    record = {"path": path, "old": old, "new": new}
     try:
-        path, old, new = strings(arguments, parameters)
         name = record["rel"] = name_from_root(path, root)
-        file = file_of_src(name, path, root)
+        file = editable_file(name, path, root)
         before = open(file, encoding="utf-8").read() if os.path.isfile(file) else None
-        if old == "":
+        writes_the_whole_file = old == ""
+        if writes_the_whole_file:
             refuse_unless_empty_or_new(before, new, name, file)
             lines_above, written, after = 0, new, new
         else:
@@ -39,7 +34,7 @@ def apply(arguments, root, parameters):
                 record["at_lines"] = (line_at(before, start), line_at(before, end))
                 record["noop"] = True
                 return nothing_changed(name, *record["at_lines"]), record
-            written = without_spaces_of(old, new) if record["loose"] else new
+            written = without_outer_spaces_of(old, new) if record["loose"] else new
             after = before[:start] + written + before[end:]
     except Refused as refusal:
         record["fail"] = refusal.kind
@@ -51,30 +46,21 @@ def apply(arguments, root, parameters):
         record["syntax"] = problem
         note = still_broken(after, name, problem)
     else:
-        note = lint.new_warnings(before or "", after, name)
+        note = lint.note_on_new_warnings(before or "", after, name)
     record["lint"] = note.strip() or None
     matched_loosely = (f"old_string was not in {name} exactly: it matched once when spaces and line breaks were not "
                        "compared, and that text was replaced. ") if record.get("loose") else ""
     return matched_loosely + applied(after, written, lines_above, name, before is None) + note, record
 
 
-def strings(arguments, parameters):
-    problems = schema.problems(arguments, parameters)
-    if problems:
-        raise Refused("args", "; ".join(problems))
-    return [arguments[name] for name in ARGUMENTS]
-
-
 def name_from_root(path, root):
-    """src/harness.py, however the model wrote the path: with spaces around, from "/", with dots."""
     path = path.strip()
     if path.startswith(root + os.sep):
         path = os.path.relpath(path, root)
     return os.path.normpath(path)
 
 
-def file_of_src(name, path, root):
-    """-> the full path of a file that may be edited (it need not exist)."""
+def editable_file(name, path, root):
     file, src = os.path.realpath(os.path.join(root, name)), os.path.join(root, "src")
     if not file.startswith(src + os.sep) or "__pycache__" in name:
         raise Refused("path", f"{path} is not a file in src/; only files in src/ can be changed.")
@@ -87,7 +73,6 @@ def file_of_src(name, path, root):
 
 
 def refuse_unless_empty_or_new(before, new, name, file):
-    """An empty old_string writes the whole file: one that does not exist yet, or an empty one."""
     if before:
         raise Refused("empty_old", f"old_string is empty, but {name} is not empty; copy the text to replace from it.")
     if before is None and not os.path.isdir(os.path.dirname(file)):
@@ -97,12 +82,11 @@ def refuse_unless_empty_or_new(before, new, name, file):
 
 
 def the_one_place(text, old, name):
-    """-> (where old_string starts in the text, where it ends, whether it matched only loosely)."""
     if text is None:
         raise Refused("missing", f"{name} does not exist.")
     places, loose = exact_places(text, old), False
     if not places:
-        places, loose = loose_places(text, old), True
+        places, loose = places_whatever_the_spacing(text, old), True
     if not places:
         raise Refused("not_found", f"old_string does not occur in {name}; it must be copied exactly from the "
                                    "file's current text." + how_far_it_matches(text, old))
@@ -122,8 +106,7 @@ def exact_places(text, old):
     return places
 
 
-def loose_places(text, old):
-    """Where the words of old_string stand in the text in the same order, whatever spaces and line breaks separate them."""
+def places_whatever_the_spacing(text, old):
     words = old.split()
     if not words:
         return []
@@ -134,7 +117,6 @@ def loose_places(text, old):
 
 
 def how_far_it_matches(text, old):
-    """-> a sentence about the longest beginning of old_string that is in the text."""
     matched, upper = 0, len(old)
     while matched < upper:
         middle = (matched + upper + 1) // 2
@@ -150,10 +132,8 @@ def how_far_it_matches(text, old):
             f"{old[matched:matched + CHARS_AFTER_MATCH]!r}.")
 
 
-def without_spaces_of(old, new):
-    """The spaces around a loosely matched old_string are not part of the match, so new_string gives up the same
-    ones: otherwise they would be in the file twice."""
-    before, after = old[:len(old) - len(old.lstrip())], old[len(old.rstrip()):]
+def without_outer_spaces_of(old, new):
+    before, after = old[:len(old) - len(old.lstrip())], old[len(old.rstrip()):]    # not in a loose match: they stay in the file
     if before and new.startswith(before):
         new = new[len(before):]
     if after and new.endswith(after):
@@ -187,7 +167,6 @@ def still_broken(text, name, problem):
 
 
 def applied(text, written, lines_above, name, created):
-    """What was done, and the lines of the file around the new text, numbered."""
     lines = text.splitlines(keepends=True)
     if lines and not lines[-1].endswith("\n"):
         lines[-1] += "\n"

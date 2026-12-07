@@ -1,14 +1,13 @@
 """One episode of a harness on a task that takes the model's reply as it is."""
 import time
 
-from benches.common.episode import harness_of, how_it_ended, result, run_harness
+from benches.common.episode import bridge_and_harness_of, how_it_ended, record_of_episode, run_harness
 from benches.common.reply.events import Recorder, events
 from benches.common.reply.llm import Client
 
 
 def play(job, task):
-    """`task` is the benchmark's side of the episode: start(), interact(reply), end_of(status), won(), close()."""
-    bridge, harness = harness_of(job["src"])
+    bridge, harness = bridge_and_harness_of(job["src"])
     started = time.time()
     recorder = Recorder(task)
     episode = bridge.Episode(recorder)
@@ -19,6 +18,6 @@ def play(job, task):
     elif reason is None:
         reason = how_it_ended(episode.end)
     task.close()
-    return result(job, started, llm, conversation, reason, detail, episode,
+    return record_of_episode(job, started, llm, conversation, reason, detail, episode,
                   events(conversation, recorder, episode.end, job["src"], llm.outputs, llm.requests, llm.tools),
                   env_steps=recorder.env_steps())

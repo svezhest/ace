@@ -21,7 +21,6 @@ def without_fence(text):
 
 
 def calls_in(payload, allowed):
-    """-> the tool calls a parsed JSON value holds: an object with a name and arguments, or a list of such."""
     calls = []
     for item in payload if isinstance(payload, list) else [payload]:
         if not isinstance(item, dict):
@@ -44,7 +43,6 @@ def calls_in(payload, allowed):
 
 
 def rescue_tool_calls(message, tools):
-    """A reply without tool calls whose text is one: in <tool_call> blocks, or as the whole content."""
     if message.get("tool_calls") or not isinstance(message.get("content"), str):
         return message
     allowed = {tool["function"]["name"] for tool in tools or []}
@@ -63,7 +61,6 @@ def rescue_tool_calls(message, tools):
 
 
 def clean(message):
-    """-> the reply as the harness gets it: the role, the content and the tool calls, nothing else."""
     reply = {"role": "assistant", "content": message.get("content")}
     if message.get("tool_calls"):
         reply["tool_calls"] = [{"id": call.get("id"), "type": call.get("type", "function"),

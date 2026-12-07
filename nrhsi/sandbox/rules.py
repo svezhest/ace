@@ -6,15 +6,13 @@ SCRATCH = "scratch"
 
 @dataclass(frozen=True)
 class Rules:
-    """Only the listed programs run; only scratch/ is written, if the role has one. `tools` are the role's other
-    tools with an example of a call each: the model sometimes types their names as commands."""
     programs: frozenset
     scratch: bool
-    tools: dict
+    tools: dict                 # the role's other tools, an example of a call each: the model types their names as commands
 
 
 class Denied(Exception):
-    """The command line does not run; the message is what the model reads."""
+    pass
 
 
 def read_only(rules):

@@ -74,7 +74,6 @@ class Episode:
         self.started = self.over = False
 
     def loop(self):
-        """AppWorld's agent loop on the task, to its end; runs in the main thread."""
         agent = self.agent
         try:
             agent.solve_tasks([self.task_id], experiment_name=self.experiment)
@@ -90,7 +89,6 @@ class Episode:
         agent.to_harness.put(("end", {**end, "steps": agent.step_number, "last": executed[-1] if executed else None}))
 
     def next_from_loop(self, code=None):
-        """Waits until the loop asks for the next step or ends -> what /start and /execute answer."""
         kind, value = self.agent.to_harness.get()
         if kind == "step":
             return {"output": value, "finish": False}
@@ -135,7 +133,6 @@ class Episode:
 
 
 def in_main_thread(main_thread, function):
-    """Runs the function in the main thread -> its result, or raises what it raised."""
     done = queue.Queue()
 
     def job():

@@ -33,8 +33,6 @@ def action_of(reply):
 
 
 class Task:
-    """Bench side of one episode. `task` is "<task name>:<variation>"."""
-
     def __init__(self, task):
         name, variation = task.rsplit(":", 1)
         self.env = ScienceWorldEnv("")
@@ -69,15 +67,13 @@ class Task:
         return self.says(messages)
 
     def end_of(self, status):
-        """How the task ended the episode; no evaluation."""
         if status == LIMIT:
             return {"reason": "step limit", "status": status}
         if self.by_env_limit:
             return {"reason": "step limit", "status": status, "detail": "the simulator's limit of moves"}
         return {"reason": "finished", "status": status}
 
-    def won(self):
-        """The simulator's score — for results.jsonl only, never for the agent."""
+    def won(self):    # for results.jsonl only, never for the agent
         return self.score == 100
 
     def close(self):

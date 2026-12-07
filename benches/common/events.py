@@ -20,7 +20,6 @@ from nrhsi.replay.recording import Recording, canonical, same
 
 @dataclass
 class Step:
-    """What became of the conversation from one call of the model to the next one, or to the end of the episode."""
     reply: Optional[dict]      # as the model client returned it; None — the call gave no reply
     history: Optional[list]    # the conversation after the step, when it is not the one before it with messages added
     kept_as: Optional[dict]    # the reply as the harness put it into the conversation; None — it did not put it
@@ -28,7 +27,6 @@ class Step:
 
 
 def steps(requests, replies, conversation):
-    """requests: the conversation at each call of the model (copies); conversation: at the end of the episode."""
     at_each_call = requests + [conversation]
     for number, (before, after) in enumerate(zip(at_each_call, at_each_call[1:])):
         reply = replies[number] if number < len(replies) else None
@@ -52,8 +50,7 @@ def model_event(reply):
     return {"event": "model", "message": reply}
 
 
-def about_the_reply(step, model):
-    """-> the harness event about the reply of the step, in a list; none if the reply is in the conversation as it is."""
+def harness_event_about_reply(step, model):
     if step.reply is None:
         return []
     if step.kept_as is None:
@@ -63,8 +60,7 @@ def about_the_reply(step, model):
     return []
 
 
-def prompt_files(src):
-    """-> {the text of a prompt file of src/: its name}"""
+def names_of_prompt_files_by_text(src):
     return {path.read_text(): f"src/{path.name}" for path in sorted(Path(src).glob("*.md"))}
 
 
@@ -74,7 +70,6 @@ def harness_message(message, files):
 
 
 def complete(events, end, conversation):
-    """Adds how the episode ended and numbers the events; checks that they hold the conversation, in order."""
     events = events + [{"event": "bridge", "call": "end", **(end or {"reason": "stopped"})}]
     for event in events:
         if "reply" in event:

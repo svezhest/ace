@@ -18,7 +18,7 @@ def main():
     parser.add_argument("--harness", help="the folder of the harness a new graph starts from, e.g. src/ of a node of "
                                           "another graph; without it, the starting harness of the benchmark")
     options = parser.parse_args()
-    if options.harness and not bench.Bench(options.bench).takes(options.harness):
+    if options.harness and not bench.Bench(options.bench).is_bench_of(options.harness):
         parser.error(f"{options.harness} is not a harness of {options.bench}: its bridge.py is not the benchmark's")
     Graph(options).run()
 

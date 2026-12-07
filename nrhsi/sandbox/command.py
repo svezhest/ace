@@ -13,7 +13,6 @@ MAX_LENGTH = 8000
 
 @dataclass
 class Line:
-    """A command line that may run."""
     typed: str
     text: str                   # what bash gets: the here-documents are read from `variables`
     variables: dict
@@ -23,7 +22,6 @@ class Line:
 
 
 def read(typed, rules):
-    """-> Line; Denied says why the line does not run."""
     text, variables = lift_heredocs(typed, rules)
     if "\x00" in text:
         raise Denied("the command contains a NUL byte (\\x00); shell commands cannot contain it")
@@ -35,11 +33,11 @@ def read(typed, rules):
         raise Denied(f"the command is {len(text)} characters long; the limit is {MAX_LENGTH}. Split it into shorter commands")
     found = Found()
     Scanner(text, rules, found).scan()
-    return Line(typed, text, variables, checked(found.commands, rules), found.pipes_with_stderr, found.scratch_from_root)
+    return Line(typed, text, variables, commands_that_run(found.commands, rules), found.pipes_with_stderr,
+                found.scratch_from_root)
 
 
-def checked(commands, rules):
-    """-> the commands that run something, each with its words; Denied if one of them may not run."""
+def commands_that_run(commands, rules):
     functions, running = set(), []
     for command in commands:
         if command.function:
@@ -112,7 +110,6 @@ def not_a_program(program, backticks, rules):
 
 
 def command_of_xargs(words):
-    """-> the words xargs runs: what follows its options; echo if nothing does."""
     at = 1
     while at < len(words) and words[at].startswith("-") and len(words[at]) > 1:
         option = words[at]
@@ -147,7 +144,6 @@ def refuse_awk_that_writes_or_runs(words):
 
 
 def awk_writes_or_runs(program):
-    """Whether the awk program calls system or getline, or sends what print or printf gives to a file or a command."""
     at, depth, in_print, print_depth, previous = 0, 0, False, 0, ""
     while at < len(program):
         char = program[at]

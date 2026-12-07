@@ -13,7 +13,6 @@ from benches.common import runner  # noqa: E402
 
 
 def evenly_over_types(tasks, n, seed):
-    """n of "<task type>:<variation>": the types in a random order, round after round, a random variation each time."""
     rng, variations = random.Random(seed), {}
     for task in tasks:
         variations.setdefault(task.rsplit(":", 1)[0], []).append(task)

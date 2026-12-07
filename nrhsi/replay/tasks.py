@@ -15,18 +15,19 @@ def recorded_task(protocol, bridge, replay):
 
 
 def reply_task(bridge, replay):
-    """start gives the task's messages of the prompt; every send gives the messages recorded after it."""
     log, prompt = replay.log, replay.log.prompt
     step = {"hidden": list(prompt.get("not_shown") or []),
             "shown": [prompt["messages"][number - 1] for number in prompt.get("task_messages") or []]}
-    steps = [step]
+    steps, sent, last_reply = [step], [], None
     for event in log.events[1:]:
-        if event["event"] == "bridge" and event["call"] == "send":
+        if event["event"] == "model":
+            last_reply = event["message"]
+        elif event["event"] == "bridge" and event["call"] == "send":
             step = {"hidden": list(event.get("not_shown") or []), "shown": []}
             steps.append(step)
+            sent.append(event.get("sent", last_reply))
         elif event["event"] == "env":
             step["shown"].append(event["message"])
-    sent = [call.reply for call in log.calls]
 
     class Task:
         def start(self):
@@ -52,13 +53,12 @@ def reply_task(bridge, replay):
 
 
 def code_task(bridge, replay):
-    """start fills the slots of the prompt with the recorded values; send gives the recorded output of the code."""
     log = replay.log
     slots = next((event["slots"] for event in log.events if event.get("slots")), None) or {}
     steps = []
     for position, event in enumerate(log.events):
         if event["event"] == "bridge" and event.get("call") == "send":
-            steps.append({"code": event["sent"], "output": output_after(log.events[position + 1:])})
+            steps.append({"code": event["sent"], "output": recorded_output_of_code(log.events[position + 1:])})
 
     class Episode:
         def __init__(self):
@@ -90,9 +90,8 @@ def code_task(bridge, replay):
     return Episode()
 
 
-def output_after(events):
-    """The output of the code just sent: the next message of the environment, if it comes before anything else."""
-    for event in events:
+def recorded_output_of_code(events_after_send):
+    for event in events_after_send:
         if event["event"] == "env":
             return bare_output(event["message"]["content"])
         if event["event"] == "model" or (event["event"] == "bridge" and event.get("call") != "start"):

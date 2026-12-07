@@ -15,7 +15,6 @@ def run(folder, arguments, **options):
 
 
 def git(folder, *arguments, input=None, check=True):
-    """-> what the command printed; RuntimeError if it failed and `check` is set."""
     done = run(folder, arguments, input=input, text=True)
     if done.returncode and check:
         raise RuntimeError(f"git {' '.join(arguments)}: {done.stderr.strip()[:500]}")
@@ -27,5 +26,4 @@ def succeeds(folder, *arguments):
 
 
 def archive(folder, revision, path):
-    """-> `path` as it is at `revision`, a tar."""
     return run(folder, ["archive", revision, path], check=True).stdout

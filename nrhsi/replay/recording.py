@@ -15,31 +15,28 @@ def same(messages, others):
 class ModelCall:
     event: int
     reply: dict
-    conversation: list
-    sources: list
+    conversation_before: list
+    event_of_message: list
 
 
 class Recording:
-    """`conversation` is what the model had seen by the end of the run; `sources[i]` is the event its message i
-    came from. A call of the model holds the same two lists as they were just before the call."""
-
     def __init__(self, events):
         self.events = events
-        self.conversation, self.sources, self.calls = [], [], []
+        self.conversation, self.event_of_message, self.calls = [], [], []
         position_of_reply = {}
         for n, event in enumerate(self.events, 1):
             assert event.get("n") == n, f"line {n} is not event {n}"
             if "history" in event:
-                self.conversation, self.sources = list(event["history"]), [n] * len(event["history"])
+                self.conversation, self.event_of_message = list(event["history"]), [n] * len(event["history"])
                 position_of_reply = {}
             elif event["event"] == "model":
-                self.calls.append(ModelCall(n, event["message"], list(self.conversation), list(self.sources)))
+                self.calls.append(ModelCall(n, event["message"], list(self.conversation), list(self.event_of_message)))
                 position_of_reply[n] = len(self.conversation)
                 self.say(event["message"], n)
             elif "reply" in event:
                 position = position_of_reply.pop(event["reply"])
                 if event.get("kept") is False:
-                    del self.conversation[position], self.sources[position]
+                    del self.conversation[position], self.event_of_message[position]
                     position_of_reply = {reply: later - (later > position) for reply, later in position_of_reply.items()}
                 else:
                     self.conversation[position] = event["message"]
@@ -55,7 +52,7 @@ class Recording:
 
     def say(self, message, event):
         self.conversation.append(message)
-        self.sources.append(event)
+        self.event_of_message.append(event)
 
     @property
     def prompt(self):
@@ -74,8 +71,7 @@ class Recording:
         return self.end.get("detail") == "repeated reply"
 
     @property
-    def harness_events_recorded(self):
-        """Logs made before the harness's own changes to the conversation were recorded as events."""
+    def has_harness_events(self):
         return any("reply" in event or "history" in event for event in self.events)
 
     def task_steps_before(self, call):
