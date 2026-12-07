@@ -9,7 +9,8 @@
         "properties": {
           "description": {
             "type": "string",
-            "description": "What happens and why it is a failure, as the log shows it"
+            "description": "What happens and why it is a failure, as the log shows it",
+            "minLength": 1
           },
           "event": {
             "type": "integer",

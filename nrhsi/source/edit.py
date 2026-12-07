@@ -2,6 +2,7 @@
 import os
 import re
 
+from nrhsi import schema
 from nrhsi.source import check, lint
 
 ARGUMENTS = ("path", "old_string", "new_string")
@@ -19,11 +20,12 @@ class Refused(Exception):
         self.kind, self.message = kind, message
 
 
-def apply(arguments, root):
-    """One replacement in a file of root/src -> (what the model reads, the record for the log)."""
+def apply(arguments, root, parameters):
+    """One replacement in a file of root/src -> (what the model reads, the record for the log).
+    `parameters` is the schema of the arguments, as the model was given it."""
     record = {"path": arguments.get("path"), "old": arguments.get("old_string"), "new": arguments.get("new_string")}
     try:
-        path, old, new = strings(arguments)
+        path, old, new = strings(arguments, parameters)
         name = record["rel"] = name_from_root(path, root)
         file = file_of_src(name, path, root)
         before = open(file, encoding="utf-8").read() if os.path.isfile(file) else None
@@ -56,15 +58,10 @@ def apply(arguments, root):
     return matched_loosely + applied(after, written, lines_above, name, before is None) + note, record
 
 
-def strings(arguments):
-    unexpected = sorted(set(arguments) - set(ARGUMENTS))
-    if unexpected:
-        raise Refused("args", f"Unexpected argument: {unexpected[0]}. edit takes path, old_string and new_string.")
-    for name in ARGUMENTS:
-        if arguments.get(name) is None:
-            raise Refused("args", f"Missing required argument: {name}.")
-        if not isinstance(arguments[name], str):
-            raise Refused("args", f"{name}: Expected type: string, got: {type(arguments[name]).__name__}.")
+def strings(arguments, parameters):
+    problems = schema.problems(arguments, parameters)
+    if problems:
+        raise Refused("args", "; ".join(problems))
     return [arguments[name] for name in ARGUMENTS]
 
 

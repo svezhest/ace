@@ -28,7 +28,8 @@
         "properties": {
           "description": {
             "type": "string",
-            "description": "The failure as it shows in the runs you found"
+            "description": "The failure as it shows in the runs you found",
+            "minLength": 1
           },
           "runs": {
             "type": "array",
@@ -44,11 +45,13 @@
                   "items": {
                     "type": "integer"
                   },
-                  "description": "The numbers of the events where it shows in that run"
+                  "description": "The numbers of the events where it shows in that run",
+                  "minItems": 1
                 },
                 "explanation": {
                   "type": "string",
-                  "description": "How it shows in that run"
+                  "description": "How it shows in that run",
+                  "minLength": 1
                 }
               },
               "required": [
@@ -56,7 +59,8 @@
                 "steps",
                 "explanation"
               ]
-            }
+            },
+            "minItems": 1
           }
         },
         "required": [
@@ -75,7 +79,8 @@
         "type": "object",
         "properties": {
           "reason": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [

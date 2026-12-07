@@ -4,10 +4,8 @@ import os
 import shutil
 
 from nrhsi import prompts, runs
-from nrhsi.agents.multistep import is_integer
 from nrhsi.agents.shell import ShellAgent
 
-MISSING = "Missing required argument: "
 LOG_LINE = "- `run_N.jsonl` — "
 
 
@@ -41,6 +39,8 @@ class Filtrator(ShellAgent):
         self.fixing_rejected, self.extra_turns_left = False, self.extra_turns
         self.repeats_in_a_row, self.last_repeat, self.looping = 0, None, False
         self.finish_refused = 0
+        run_of_ticket = self.parameters("report")["properties"]["runs"]["items"]["properties"]["run"]
+        run_of_ticket["enum"] = sorted(row["run"] for row in runs.results(self.view))
 
     @staticmethod
     def add_arguments(parser):
@@ -122,7 +122,7 @@ class Filtrator(ShellAgent):
     # ---- the ticket
 
     def tool_report(self, arguments, result):
-        problems = self.ticket_problems(arguments)
+        problems = self.validate("report", arguments)
         if problems:
             result["rejected"] = problems
             self.rejected_this_turn += 1
@@ -139,11 +139,10 @@ class Filtrator(ShellAgent):
                 + (" It replaces the ticket recorded before." if replaces else ""))
 
     def tool_reject(self, arguments, result):
-        reason = arguments.get("reason")
-        if not isinstance(reason, str) or not reason.strip():
-            return "Error: " + (MISSING + "reason" if "reason" not in arguments else
-                                f"reason: expected a non-empty string, got: {described(reason)}")
-        self.recorded.append({"reject": reason.strip()})
+        problems = self.validate("reject", arguments)
+        if problems:
+            return "Error: " + "; ".join(problems)
+        self.recorded.append({"reject": arguments["reason"].strip()})
         self.recorded_this_turn += 1
         return "Recorded: the note is rejected."
 
@@ -158,57 +157,23 @@ class Filtrator(ShellAgent):
         self.stop()
         return "Finished."
 
-    def ticket_problems(self, arguments):
-        """What is wrong with the form of the ticket -> [one line per problem]."""
-        runs_of_node = {row["run"] for row in runs.results(self.view)}
-        problems = []
-        description, items = arguments.get("description"), arguments.get("runs")
-        if "description" not in arguments:
-            problems.append(MISSING + "description")
-        elif not isinstance(description, str) or not description.strip():
-            problems.append(f"description: expected a non-empty string, got: {described(description)}")
-        if "runs" not in arguments:
-            return problems + [MISSING + "runs"]
-        if not isinstance(items, list) or not items:
-            return problems + [f"runs: expected a non-empty array of objects, got: {described(items)}"]
+    def validate(self, name, arguments):
+        """What the schema of the tool says and, in a ticket of the right form, what it does not: one item for a run,
+        steps that are events of that run."""
+        problems = super().validate(name, arguments)
+        if problems or name != "report":
+            return problems
         listed = set()
-        for at, item in enumerate(items):
-            if not isinstance(item, dict):
-                problems.append(f"runs[{at}]: expected an object with run, steps, explanation, got: {described(item)}")
-                continue
-            run, steps, explanation = item.get("run"), item.get("steps"), item.get("explanation")
-            if "run" not in item:
-                problems.append(f"{MISSING}runs[{at}].run")
-            elif not is_integer(run):
-                problems.append(f"runs[{at}].run: expected an integer, got: {described(run)}")
-            elif run not in runs_of_node:
-                problems.append(f"runs[{at}].run: no run {run} in logs/ (runs: {', '.join(map(str, sorted(runs_of_node)))})")
-            elif run in listed:
+        for at, item in enumerate(arguments["runs"]):
+            run, events = item["run"], runs.events_in(self.view, item["run"])
+            outside = [step for step in item["steps"] if not 1 <= step <= events]
+            if run in listed:
                 problems.append(f"runs[{at}].run: run {run} is listed twice; one item for a run")
-            else:
-                listed.add(run)
-                events = runs.events_in(self.view, run)
-                if "steps" not in item:
-                    problems.append(f"{MISSING}runs[{at}].steps")
-                elif not isinstance(steps, list) or not steps or not all(is_integer(step) for step in steps):
-                    problems.append(f"runs[{at}].steps: expected a non-empty array of integers, got: {described(steps)}")
-                elif any(not 1 <= step <= events for step in steps):
-                    outside = [step for step in steps if not 1 <= step <= events]
-                    problems.append(f"runs[{at}].steps: run {run} has events 1-{events}, got: {outside[:5]}")
-            if "explanation" not in item:
-                problems.append(f"{MISSING}runs[{at}].explanation")
-            elif not isinstance(explanation, str) or not explanation.strip():
-                problems.append(f"runs[{at}].explanation: expected a non-empty string, got: {described(explanation)}")
+            elif outside:
+                problems.append(f"runs[{at}].steps: run {run} has events 1-{events}, got: {outside[:5]}")
+            listed.add(run)
         return problems
 
-
-def described(value):
-    """A wrong value as the model is told about it: its type and its beginning."""
-    if value is None:
-        return "null"
-    kinds = {str: "str", int: "int", float: "float", list: "array", dict: "object", bool: "bool"}
-    kind = kinds.get(type(value), type(value).__name__)
-    return f"{kind} {json.dumps(value, ensure_ascii=False)[:60]}"
 
 
 if __name__ == "__main__":

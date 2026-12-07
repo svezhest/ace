@@ -6,7 +6,7 @@ import time
 import traceback
 from collections import Counter
 
-from nrhsi import prompts
+from nrhsi import prompts, schema
 from nrhsi.agents.basic import BasicAgent, ModelError, estimate_tokens
 
 CUT_CALL = ("Error: your reply was cut off at the output length limit; this call, the last one in it, may be incomplete "
@@ -19,10 +19,6 @@ NOT_THE_MODELS_WORK = (MODEL_CALL_FAILED, HARNESS_ERROR, INTERRUPTED)    # how a
 
 def log_path(home, tag):
     return f"{home}/logs/{tag}.jsonl"
-
-
-def is_integer(value):
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 class MultiStepAgent(BasicAgent):
@@ -231,6 +227,13 @@ class MultiStepAgent(BasicAgent):
         except Exception as error:
             result["harness_error"] = traceback.format_exc()[-2000:]
             return f"Error: {type(error).__name__}: {str(error)[:300]}"
+
+    def validate(self, name, arguments):
+        """-> what is wrong with the arguments of a call, by the schema of the tool the model was given: a line each."""
+        return schema.problems(arguments, self.parameters(name))
+
+    def parameters(self, name):
+        return self.schema(name)["function"]["parameters"]
 
     def budget_warning(self):
         left = (self.call_budget or 0) - self.stats["tool_calls"]

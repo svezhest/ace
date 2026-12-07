@@ -73,7 +73,7 @@ Tools (`/Library/Developer/CommandLineTools`). The measurements in `docs/results
 Python 3.14 and gave the roles' shell Python 3.11.
 
 ```
-pip install -r requirements.txt                    # pyflakes, for the notes of the edit tool
+pip install -r requirements.txt                    # jsonschema checks tool calls, pyflakes writes the notes of edit
 python3 -m nrhsi.sandbox.setup /path/to/python3    # builds nrhsi/sandbox/bin: the python3 of the roles' shell
 ```
 

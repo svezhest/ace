@@ -1,11 +1,10 @@
 """Reads the log of one failed run and records what went wrong in it."""
 import difflib
-import json
 import os
 
 from nrhsi import prompts, runs
 from nrhsi.agents.basic import estimate_tokens
-from nrhsi.agents.multistep import MultiStepAgent, is_integer
+from nrhsi.agents.multistep import MultiStepAgent
 
 EXAMPLE = 'submit(description="…", event=41)'
 
@@ -31,6 +30,7 @@ class Drafter(MultiStepAgent):
         assert not outcome["ok"], f"run {run} passed"
         self.reason = outcome.get("reason")
         self.events = runs.events_in(self.view, run)
+        self.parameters("submit")["properties"]["event"].update(minimum=1, maximum=self.events)
         self.form, self.fits = self.choose_form()
         self.findings = []
         self.repeats_in_a_row = 0
@@ -72,7 +72,7 @@ class Drafter(MultiStepAgent):
         return self.replies_without_call_in_a_row >= self.no_call_limit
 
     def tool_submit(self, arguments, result):
-        problems = self.finding_problems(arguments)
+        problems = self.validate("submit", arguments)
         if problems:
             result["rejected"] = problems
             return "Error: the failure was not recorded.\n- " + "\n- ".join(problems) + "\nExample: " + EXAMPLE
@@ -98,21 +98,6 @@ class Drafter(MultiStepAgent):
     def tool_finish(self, arguments, result):
         self.stop()
         return "Finished."
-
-    def finding_problems(self, arguments):
-        problems = []
-        description, event = arguments.get("description"), arguments.get("event")
-        if "description" not in arguments:
-            problems.append("Missing required argument: description")
-        elif not isinstance(description, str) or not description.strip():
-            problems.append("description: expected a non-empty string, got: "
-                            + json.dumps(description, ensure_ascii=False)[:80])
-        if "event" not in arguments:
-            problems.append("Missing required argument: event")
-        elif not is_integer(event) or not 1 <= event <= self.events:
-            problems.append(f"event: expected an integer from 1 to {self.events}, got: "
-                            + json.dumps(event, ensure_ascii=False)[:80])
-        return problems
 
 
 if __name__ == "__main__":

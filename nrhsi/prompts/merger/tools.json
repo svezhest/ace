@@ -43,7 +43,8 @@
           "path",
           "old_string",
           "new_string"
-        ]
+        ],
+        "additionalProperties": false
       }
     }
   },

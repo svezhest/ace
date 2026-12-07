@@ -31,7 +31,7 @@ class EditingAgent(ShellAgent):
         return prompts.text("common/edit.md", aside=aside)
 
     def tool_edit(self, arguments, result):
-        shown, record = edit.apply(arguments, self.root)
+        shown, record = edit.apply(arguments, self.root, self.parameters("edit"))
         record.update(call=self.stats["tool_calls"], final=bool(self.final_left))
         self.edits.append(record)
         result["edit"] = {key: record.get(key) for key in ("rel", "fail", "applied", "syntax", "noop", "loose")}
