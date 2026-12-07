@@ -1,0 +1,4 @@
+{
+  "cut_reply": "Your reply was cut off at the output length limit before any tool call. Reply shorter and call a tool.",
+  "malformed_call": "Your reply contained a tool call the system could not parse. Call a tool again using the tool-calling format."
+}

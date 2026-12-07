@@ -1,31 +1,10 @@
-runs/
-__pycache__/
-*.sb
-# стенд: окружения, данные, результаты прогонов и сессий
+# built on the machine, never in git
+nrhsi/sandbox/bin/
 .venv/
-alfworld/data/
-alfworld/ref/
-.pytest_cache/
+/runs/
+__pycache__/
 *.pyc
-logs/
-logs_*/
-*.out
-*.pid
-results*.jsonl
-views/
-work/
-editor/out/
-researcher/out/
-**/view*/logs/
 .DS_Store
-editor/lint/
-start/build/
-# старые виды (до view_v3): на диске у стенда, не в git
-alfworld/view/
-alfworld/view_b2/
-alfworld/view_ev/
-alfworld/view_v2/
-appworld/view/
-appworld/view_b2/
-appworld/view_ev/
-appworld/view_v2/
+
+# the data of the benchmarks
+benches/alfworld/data/

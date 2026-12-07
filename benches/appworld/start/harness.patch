@@ -1,0 +1,246 @@
+--- a/harness.py
++++ b/harness.py
+@@ -1,9 +1,12 @@
+-"""Agent loop.
++"""AppWorld agent loop (ReAct code agent).
+ 
+-Builds the conversation from the prompts in src/ and the benchmark's messages from bridge.py, asks the
+-model for the next step, hands each step to the benchmark and runs the hooks from hooks.py, until the
+-benchmark ends the episode. A step that a hook blocks is not handed to the benchmark.
++Builds the conversation from the prompt in src/ (its {{ ... }} slots filled by the benchmark, see
++bridge.py), asks the model for the next step, runs the first ```python block of the reply in the
++task's REPL and shows the output, until the benchmark ends the episode. Runs the hooks from hooks.py;
++code that a hook blocks is not run.
+ """
++import copy
++import re
+ from pathlib import Path
+ 
+ import bridge
+@@ -11,6 +14,8 @@
+ from hook_types import AfterStep, BeforeAction, BeforeModelCall, Block, EpisodeStart, Hint, Step, Tips
+ 
+ SRC = Path(__file__).parent
++FULL_CODE = r"```python\n(.*?)```"
++PARTIAL_CODE = r".*```python\n(.*)"
+ 
+ 
+ def prompt(name):
+@@ -28,42 +33,75 @@
+     return out
+ 
+ 
++def text_to_messages(text):
++    """Split the prompt into messages at the role markers "USER:\\n", "ASSISTANT:\\n", "SYSTEM:\\n"."""
++    messages, start = [], 0
++    for m in re.finditer("(USER|ASSISTANT|SYSTEM):\n", text, flags=re.IGNORECASE):
++        if messages:
++            messages[-1]["content"] = text[start:m.start()]
++        elif m.start() != 0:
++            raise ValueError(f"Start of the prompt has no assigned role: {text[:m.start()]}")
++        messages.append({"role": m.group(1).lower(), "content": None})
++        start = m.end()
++    messages[-1]["content"] = text[start:]
++    return messages
++
++
++def extract_code(text):
++    """-> (code, reply text kept in the conversation). Takes the first complete ```python block and
++    cuts the reply after it; an unclosed block at the end is taken as is and closed."""
++    m = re.search(FULL_CODE, text, flags=re.DOTALL)
++    if m:
++        return m.group(1).strip(), text[:m.end()]
++    m = re.match(PARTIAL_CODE, text, flags=re.DOTALL)
++    if m:
++        return m.group(1).strip(), text + ("" if text.endswith("\n") else "\n") + "```"
++    return "", text
++
++
++def output_message(output):
++    return user("Output:\n```\n" + output + ("" if output.endswith("\n") else "\n") + "```\n\n")
++
++
+ def run(episode, llm):
+     """Play one episode. `llm(messages)` returns the assistant message. Returns the conversation."""
+     memory = {}
+     steps = []
+-    observation = episode.start()
+-    system = prompt("starting_prompt.md")
+-    start = call_hook(hooks.on_init, EpisodeStart(task=observation, step_limit=bridge.STEP_LIMIT), memory, Tips)
++    messages = text_to_messages(episode.start(prompt("starting_prompt.md").lstrip()) + "\n\n")
++    start = call_hook(hooks.on_init, EpisodeStart(
++        messages=copy.deepcopy(messages), step_limit=bridge.STEP_LIMIT), memory, Tips)
+     if start and start.tips:
+-        system += "\n\nSome tips that may help for this task:\n" + "\n".join(f"- {t}" for t in start.tips)
+-    messages = [{"role": "system", "content": system}, user(observation)]
++        messages[-1]["content"] += ("Some tips that may help for this task:\n"
++                                    + "\n".join(f"- {t}" for t in start.tips) + "\n\n")
+ 
+     while not episode.finished:
+         steps_left = bridge.STEP_LIMIT - episode.steps
+         hint = call_hook(hooks.make_pre_hint, BeforeModelCall(
+-            earlier_steps=tuple(steps), current_observation=observation, steps_left=steps_left), memory, Hint)
++            messages=copy.deepcopy(messages), earlier_steps=tuple(steps), steps_left=steps_left), memory, Hint)
+         if hint:
+             messages.append(user(hint.message))
+ 
+         reply = llm(messages)
++        code, text = extract_code(reply.get("content") or "")
++        reply["content"] = text + "\n\n"
+         messages.append(reply)
+-        action = reply.get("content") or ""
+ 
+         block = call_hook(hooks.on_before_action, BeforeAction(
+-            proposed_action=action, earlier_steps=tuple(steps), current_observation=observation,
++            reply_text=text, proposed_code=code, messages=copy.deepcopy(messages), earlier_steps=tuple(steps),
+             steps_left=steps_left), memory, Block)
+         if block:
+             messages.append(user(block.message))
+             continue
+ 
+-        observation = episode.send(action)
+-        messages.append(user(observation))
+-        steps.append(Step(action, observation))
++        output = episode.send(code)
++        if output is None:
++            break
++        messages.append(output_message(output))
++        steps.append(Step(code, output))
+ 
+         hint = call_hook(hooks.on_post_step, AfterStep(
+-            step=steps[-1], earlier_steps=tuple(steps[:-1]), steps_left=bridge.STEP_LIMIT - episode.steps),
+-            memory, Hint)
++            step=steps[-1], reply_text=text, messages=copy.deepcopy(messages), earlier_steps=tuple(steps[:-1]),
++            steps_left=bridge.STEP_LIMIT - episode.steps), memory, Hint)
+         if hint:
+             messages.append(user(hint.message))
+     return messages
+--- a/hook_types.py
++++ b/hook_types.py
+@@ -4,30 +4,31 @@
+ 
+ @dataclass(frozen=True)
+ class Step:
+-    """One step the benchmark has taken: exactly what was sent and what came back."""
+-    action: str
+-    observation: str
++    """One piece of code the benchmark has run, and what it printed."""
++    code: str
++    output: str
+ 
+ 
+ @dataclass(frozen=True)
+ class EpisodeStart:
+-    task: str
++    messages: list[dict]
+     step_limit: int
+ 
+ 
+ @dataclass(frozen=True)
+ class BeforeModelCall:
++    messages: list[dict]
+     earlier_steps: tuple[Step, ...]
+-    current_observation: str
+     steps_left: int
+ 
+ 
+ @dataclass(frozen=True)
+ class BeforeAction:
+-    """The model has replied; `proposed_action` has not been sent to the benchmark yet."""
+-    proposed_action: str
++    """The model has replied; `proposed_code`, taken from `reply_text`, has not been run yet."""
++    reply_text: str
++    proposed_code: str
++    messages: list[dict]
+     earlier_steps: tuple[Step, ...]
+-    current_observation: str
+     steps_left: int
+ 
+ 
+@@ -35,13 +36,15 @@
+ class AfterStep:
+     """`step` has just been taken; it is not in `earlier_steps`."""
+     step: Step
++    reply_text: str
++    messages: list[dict]
+     earlier_steps: tuple[Step, ...]
+     steps_left: int
+ 
+ 
+ @dataclass(frozen=True)
+ class Tips:
+-    """Added to the system prompt."""
++    """Added to the first message, after the task."""
+     tips: list[str]
+ 
+ 
+@@ -53,5 +56,5 @@
+ 
+ @dataclass(frozen=True)
+ class Block:
+-    """The proposed action is not sent; `message` goes to the model instead and it replies again."""
++    """The proposed code is not run; `message` goes to the model instead and it replies again."""
+     message: str
+--- a/bridge.py
++++ b/bridge.py
+@@ -1,8 +1,59 @@
+-"""Bridge to the benchmark. Not part of the harness: do not edit.
++"""Bridge to the AppWorld benchmark. Not part of the harness: do not edit.
+ 
++This is the only place that knows the benchmark. The benchmark runs as a separate process (a black
++box): AppWorld's own agent loop as published, with the harness as the agent; the bridge only carries
++the harness's requests to it:
++  - start(text): renders `text` as a Jinja2 template with this task's values and returns it.
++    The variables (slots) are fixed by the benchmark:
++      {{ instruction }}                  the task, in the supervisor's words
++      {{ main_user.first_name }}, {{ main_user.last_name }}, {{ main_user.email }},
++      {{ main_user.phone_number }}       the supervisor, on whose behalf the agent works
++      {{ app_descriptions }}             the apps of this task with their descriptions, as JSON
++    Their values are available to the harness only through start().
++  - send(code): the loop runs Python code in the task's REPL, where `apis` gives access to the apps;
++    variables persist between calls. Returns what the code printed, or the error. Every call of send
++    is a step; the loop allows STEP_LIMIT steps and ends the episode when the task has been marked
++    complete (the code called apis.supervisor.complete_task).
++  - finished, end: whether the loop has ended the episode, and how: {"reason": "finished" | "step limit" |
++    "error", ...}.
++
++Success is checked by the benchmark after the episode; the agent never sees anything about it.
+ The model reaches the harness through guard(): the same reply REPEATS times in a row ends the episode
+ (end: "error", detail "repeated reply").
+ """
++import json
++import urllib.request
++
++STEP_LIMIT = 50  # steps (calls of send) per episode
++
++
++class Episode:
++    def __init__(self, url):
++        self.url = url.rstrip("/")
++        self.steps = 0
++        self.finished = False
++        self.end = None
++        self._call("/start", {})
++
++    def _call(self, path, payload=None):
++        data = None if payload is None else json.dumps(payload).encode()
++        req = urllib.request.Request(self.url + path, data=data, headers={"Content-Type": "application/json"})
++        with urllib.request.urlopen(req, timeout=900) as r:
++            return json.loads(r.read())
++
++    def start(self, text):
++        return self._call("/fill", {"text": text})
++
++    def send(self, code):
++        assert not self.finished, "the episode is over"
++        out = self._call("/execute", {"code": code})
++        self.steps += 1
++        if out["finish"]:
++            self.finished = True
++            self.end = {k: v for k, v in out["end"].items() if k != "steps"}
++        return out["output"]
++
++
+ REPEATS = 3  # the same model reply this many times in a row ends the episode (guard)
+ 
+ 

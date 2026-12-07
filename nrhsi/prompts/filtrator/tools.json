@@ -1,0 +1,98 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "bash",
+      "description": "Run a shell command in the working directory. Pipes, ';', '&&', '||', $(...), for/while loops and if work; only scratch/ can be written. Long output is truncated: use grep -n, sed -n 'a,bp', head, tail.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The command line"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "report",
+      "description": "Record the ticket: the failure and every run where it happens. A later report replaces the earlier one.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "The failure as it shows in the runs you found"
+          },
+          "runs": {
+            "type": "array",
+            "description": "One item for each run where it happens",
+            "items": {
+              "type": "object",
+              "properties": {
+                "run": {
+                  "type": "integer"
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The numbers of the events where it shows in that run"
+                },
+                "explanation": {
+                  "type": "string",
+                  "description": "How it shows in that run"
+                }
+              },
+              "required": [
+                "run",
+                "steps",
+                "explanation"
+              ]
+            }
+          }
+        },
+        "required": [
+          "description",
+          "runs"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "reject",
+      "description": "Record that the note is not a failure to act on.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "finish",
+      "description": "End the work.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  }
+]

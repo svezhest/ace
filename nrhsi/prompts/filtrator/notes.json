@@ -1,0 +1,7 @@
+{
+  "final": "Limit reached, stop exploring. Record the ticket now with report, or reject the note; then call finish.",
+  "no_call": "Your reply contained no tool call. Continue with bash, record findings with report, or call finish.",
+  "no_call_final": "Your reply contained no tool call. Call report for each supported finding, then finish.",
+  "report_example": "report(description=\"…\", runs=[{\"run\": 6, \"steps\": [41, 44], \"explanation\": \"…\"}])",
+  "calls_left": "[note: {{left}} tool calls left. Report what you have found, then call finish.]"
+}

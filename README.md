@@ -1,110 +1,127 @@
-# NRHSI — self-improvement of an LLM agent's harness by the model itself
+# NRHSI
 
-The harness is everything around the model except its weights: prompts, the agent loop code, hooks. Here a small
-model (Ornith-1.5-9B) improves its own harness without a stronger teacher: it reads its own failed runs, edits the
-code and prompts, and the new variant is measured on fresh tasks.
+A method that lets a language model improve the harness of an agent that runs on that same model.
 
-A small model often proposes bad edits. Greedy search (as in Self-Harness: an accepted edit immediately becomes the
-new base, decided on 2 attempts) locks such edits in. NRHSI uses a tree instead: a good variant stays a growth
-point, a bad child does not move it, and the next edit is taken from the same node's pool.
-
-The method has no measured gain of its own yet. The trees of Oct 31 – Nov 2 gained on ALF train, but the gain did not
-hold on val. Since Nov 3 the method is being debugged component by component: the writer, the edit evaluator inside
-its loop, and the reviewer. Goal since Nov 19: 9B with thinking (T) catches up with 27B without thinking (NT) in every
-role. Where each topic stands and how solid it is: [docs/MAP.md](docs/MAP.md); tasks: [docs/TASKS.md](docs/TASKS.md).
-The docs and the lab journal are in Russian.
-
-## Loop
+The harness is the code and the prompts around the model: the agent loop, the hooks, the system prompt. The method
+keeps a **graph of harness versions**. It measures a version on a benchmark, reads the failed runs, turns what went
+wrong into tickets, lets the model fix each ticket on a branch until an evaluator accepts the change, merges the
+accepted branches and starts again from the merged version. Every role in this loop is the model itself; the code
+only moves files, keeps the limits and runs git.
 
 ```
-node (src/) ── measure: M fresh random tasks ──> ok share + run logs
-   │
-   └─ reviewer: one session per failed run (the run's steps in the first message) -> report (observations)
-        └─ writer: observation -> edit(path, old, new) on a copy of src/
-             └─ finish -> evaluator: Ok / Failed with the place it breaks; Failed goes back to the writer
-                  └─ candidate in the node's pool
-                                                                         │
-next node = measured candidate from the pool of the node with the best ok share  <───┘
+                 ┌────────────────────────── a cycle ───────────────────────────┐
+  develop ─► measure ─► expand ─► child ─► measure ─► expand ─► …  ─► 4 leaves ─► merge ─► develop
+                          │
+                          ├─ drafters     read 3 failed runs, write down findings
+                          ├─ filtrator    one finding  ─► a ticket, or a rejection
+                          ├─ writers      one ticket   ─► a change of src/   (a chain of up to 3)
+                          └─ evaluator    one change   ─► Ok / Failed, on replays of the recorded runs
 ```
 
-The reviewer (called "researcher" in the code and in older journals, `nrhsi/researcher/`) and the writer ("editor",
-`nrhsi/editor/`) are the same model acting as a coding agent: read-only bash, their own tools (`report` / `edit`),
-`finish`. The evaluator is a set of separate model calls without tools: one for the edit's logic (a block per
-affected run, re-run after the prompt) and one for the prompt (everything the model receives before step 1, before
-and after the edit: a goal instead of a prohibition, no task details). The writer receives the evaluator's verdict
-as is, instead of a mechanical "Ok" after smoke.
+## The method
+
+A **node** is a commit of `src/` in the graph's own git repository. Measuring a node runs its harness on 40 tasks
+of the benchmark; the logs of those runs, next to `src/`, are everything the roles see of the node.
+
+| step | who | what it gets | what it leaves | code |
+|---|---|---|---|---|
+| measure | the benchmark's runner | `src/` of a node | `logs/`, the score | `nrhsi/graph/measure.py`, `benches/` |
+| draft | drafter, one per failed run | one failed run | findings: an event of the run and what went wrong there | `nrhsi/agents/drafter.py` |
+| filter | filtrator, one per finding | the finding, all runs, a read-only shell | a ticket (the problem and the runs that show it) or a rejection | `nrhsi/agents/filtrator.py` |
+| write | writer, a chain per ticket | the ticket, `src/` on the ticket's branch, the runs, a shell, `edit`, `check` | a change of `src/` | `nrhsi/agents/writer.py` |
+| evaluate | evaluator, on every `check` | the change and what it does to the recorded runs when they are replayed | Ok or Failed, with the reason | `nrhsi/agents/evaluator.py`, `nrhsi/replay/` |
+| merge | merger, one per branch | develop with a branch merged by git, conflicts and all | `src/` that parses and has no conflict markers | `nrhsi/agents/merger.py`, `nrhsi/graph/merge.py` |
+
+A change the evaluator accepts becomes a child node. A node gets at most 2 children; when a cycle has 4 leaves,
+4 of them are merged into develop — the best one first, as it is, every next one by git and a merger session with
+up to 3 independent attempts. The merged develop is measured and is the root of the next cycle.
+
+The evaluator never runs the benchmark. It replays the recorded runs of the node on the changed harness, the
+recorded replies standing in for the model, and is shown where each replay departs from its record.
+
+All roles are subclasses of one agent (`nrhsi/agents/`): `BasicAgent` asks a model and parses the reply,
+`MultiStepAgent` is the loop of turns with tools, limits and a final phase, `ShellAgent` adds the sandboxed shell,
+`EditingAgent` a work copy of `src/` with the `edit` tool. The instructions of a role — its system prompt, its first
+message, the notes of the harness, the descriptions of its tools — are in `nrhsi/prompts/`; what a tool answers is
+next to the tool.
 
 ## Layout
 
-The method's code is in `nrhsi/`; the other directories are the stand: benchmarks, role launchers, run and session
-data (`logs/`, `views/`, `work/`, `out/`, `runs/` are outside git).
-
-| where | what |
-|---|---|
-| `nrhsi/tree.py` | the method's loop: measurement (bench runner), review, edits, pool, node choice; `python -m nrhsi.tree` |
-| `nrhsi/researcher/` | reviewer: prompt and policies (`cfg`, `prompt`, `policy`), session view and run steps for the first message (`views`), sandbox and command parsing (`sandbox`, `check`, `notes`), tracking of reads and report references (`trace`, `evidence`), loop (`state`, `context`, `tools`, `turn`, `phase`, `nudge`, `session`), transport (`model`); `python -m nrhsi.researcher` |
-| `nrhsi/editor/` | writer: prompts and tools (`prompt`, `schema`), input (`inputs`), `src/` copy and diff (`work`), `edit`, pyflakes (`lint`), finish gate (`gate`), edit evaluator on finish (`review`; input layout and judge in `probes/1112/ev_input.py`, `ev_judge.py`), loop (`state`, `tools`, `turn`, `phase`, `session`, `cli`); `smoke/<bench>.py` is the copy's `tests/smoke.py`; bash and transport come from the reviewer; `python -m nrhsi.editor` |
-| `nrhsi/plain.py` | a view without comments and docstrings in `src/*.py` and with a minimal README; code behaviour unchanged |
-| `nrhsi/facade.py` | shared interface of a role package: `package.NAME` reads and writes the name in its owning module (stubs, `--set`) |
-| `nrhsi/bin/` | sandbox programs: `runs` (run logs: list, `runs steps N` prints a run step by step), `python3` |
-| `nrhsi/site/` | `sitecustomize.py`: "/" is the session directory root for python3 in the sandbox too |
-| `start/` | starting harness: `template/` (agent loop, empty hooks) + `<bench>.patch` + `<bench>/` (prompts, `bridge.py`) + `<bench>.README.md` (README for the model); built by `tools/make_start.py` |
-| `tools/` | `make_start.py` builds the starting `src/` or a node view (`--view`); `to_events.py` converts old chat logs into event logs |
-| `alfworld/`, `appworld/` | benchmark: `runner/` (measures `src/` on tasks: model, budget, event logs, `run.py --out`), `tests/test_harness.py` (harness and runner on a model stub; `HARNESS_SRC` checks an edited copy), `tools/` (splits, log replay, upstream comparison), `splits.json`, `bench/` (ALFWorld: the AgentBench task as is + `fixture.py`), `view_v3/` (current view: README.md + src/ = start, logs/ outside git), `views_e3/` (experiment node views), `JOURNAL.md` |
-| `researcher/` | reviewer stand: `fsr.py` (launcher: sessions in `researcher/logs`, `researcher/views`, default view `alfworld/view_v3`), `analyze.py`, `show_run.py` (session and run inspection), `JOURNAL.md` |
-| `editor/` | writer stand: `replay.py`, `replay_cmp.py` (replay a recorded session without the model and compare two replays), `fork.py`, `roll.py`, `fork_check.py` (fork a recorded session at turn T and roll it out through the harness), `rerun.py` (where an edited `src/` diverges from recorded runs), `val_edit.py` (measure an edit on val), `tests/`, `JOURNAL.md`; sessions in `editor/logs`, `out`, `work` (outside git) |
-| `stand.py`, `stands/` | stand profile: the single source of model and generation settings; the live stand is checked against the profile before a run |
-| `probes/<MMDD>/` | probe scripts: evaluator inputs, labeling, stand launchers (`1119/stand9q.sh`, `1120/stand27c.sh`) |
-| `docs/` | [MAP](docs/MAP.md) (topic map) → [method](docs/method.md), [writer](docs/writer.md), [writer.evaluator](docs/writer.evaluator.md), [reviewer](docs/reviewer.md), [bench](docs/bench.md); lab journal in `docs/lab/` (one file per probe, index [INDEX](docs/lab/INDEX.md)); GPU ownership: [gpu.md](docs/gpu.md); journals before Nov 10: NIGHT-\*, DIARY-\*, LAB-\* |
-
-## Running
-
-Requires macOS (`sandbox-exec`, python3 from Command Line Tools), a model behind an OpenAI-compatible API (address
-and generation from `stands/<name>.json`, `--stand`), ALFWorld (`alfworld/.venv`, games in `ALFWORLD_DATA`, default
-`alfworld/data/alfworld`) and/or AppWorld (`appworld/.venv`; the AppWorld repository with data and venv in
-`APPWORLD_DIR`, default `~/Projects/appworld`).
-
 ```
-cd alfworld && .venv/bin/python runner/run.py --view view_v3 --n 40 --seed 1 --tag base   # measure -> runs/base, logs in view_v3/logs
-python3 -m nrhsi.researcher --home H --view V --runs 11 --policy final --stand res9t --seed 1 --tag r11   # reviewer on run 11
-python3 -m nrhsi.editor --home editor --bench alf --input-text obs.md --stand res9t --seed 1 --tag e1   # writer + evaluator -> editor/out/e1.diff
-python3 -m nrhsi.tree alfworld --out runs/tree1 --m 40 --k 5 --s 3 --children 10 --lint editor/lint
+nrhsi/
+  agents/     the roles: basic → multistep → shell → editing; drafter, filtrator, writer, merger, evaluator
+  graph/      the loop: graph (state, cycles), measure, expand, merge, sessions (roles as processes), repo (git)
+  replay/     a recorded run replayed on a changed harness, and what the evaluator is told about it
+  sandbox/    the shell of the roles: listed programs only, nothing written outside scratch/, "/" is the node;
+              programs/runs — the program the roles read the runs with
+  source/     src/ of a harness: edit, lint, check, strip
+  prompts/    every text a role is given, by role
+  bench.py  stand.py  tickets.py  runs.py  git.py
+benches/
+  common/     what all benchmarks share: the runner, an episode and its event log, the model client,
+              the harness template, and what the benchmarks with one task protocol share (reply/)
+  alfworld/  appworld/  scienceworld/     README.md, bench.json, splits.json, make_splits.py, runner/, start/,
+                                          task/ (the task side of an episode, where the benchmark has no server)
+stands/       stand profiles: the model and how every role calls it; what starts the stand
+docs/         add-bench.md, results.md
 ```
 
-`--runs` with a single run gives a session about that run: the first message is the task statement plus the output of
-`runs steps N`. Without `--runs`, the reviewer gets K random failures (`--k`, `--seed`). On every finish with a
-changed `src/` the writer hands the edit to the evaluator; the evaluator reads the same observation file as the
-writer, so the writer's input is `--input-text`. The `--input` option (reviewer session reports by tag) is not yet
-wired to the evaluator. Bench tests: `cd alfworld && .venv/bin/python -m pytest -q tests` (same in `appworld`).
+## Setup
 
-## What remains
+The method runs on macOS: the roles' shell is confined with `sandbox-exec`, and git is the one of the Command Line
+Tools (`/Library/Developer/CommandLineTools`). The measurements in `docs/results.md` ran the method under
+Python 3.14 and gave the roles' shell Python 3.11.
 
-**Calibration**: bring a component to working well. **Ablation**: compare variants in the thesis.
+```
+pip install -r requirements.txt                    # pyflakes, for the notes of the edit tool
+python3 -m nrhsi.sandbox.setup /path/to/python3    # builds nrhsi/sandbox/bin: the python3 of the roles' shell
+```
 
-| component | state | next |
+**A stand** is a model behind an OpenAI-compatible `/v1/chat/completions`, described by a profile in `stands/`.
+Every run checks the live stand against its profile before the first call.
+
+- `ornith9b` — Ornith 1.5 9B served on this machine; `stands/ornith9b.sh` starts the worker and both gateways.
+- `gigachat4` — GigaChat-4 at cloud.ru through a local proxy. Put the key into `~/.config/nrhsi/cloudru.key` and
+  start `python3 stands/giga_proxy.py --port 8190 --log runs/proxy.jsonl`.
+
+For another model copy a profile: the model's name, the port, the generation parameters of the harness (`executor`,
+per benchmark) and of the roles (`agent`, with `filtrator` and `evaluator` sampled on their own).
+
+**A benchmark** runs in an environment of its own, `benches/NAME/.venv`, with `requests` and:
+
+| benchmark | packages | data |
 |---|---|---|
-| reviewer: mechanics | 40-call limit, a "Not run" bounce after 5 calls without a report, final call at the context edge, `runs`, python; commands are parsed before running (`check.py`, `notes.py`): a clear refusal, notes on empty output and errors, truncation that says how to read on | — |
-| reviewer: finding quality | since Nov 24, one session per run with the run's steps in the first message. Of 11 failures with a harness contribution in the answer key, correctly named: 9B T 5 and 5 (seed 1 / 2), 27B NT 7; additions to the first message (src/, the nearest passed run) did not lift 9B ([RV2](docs/lab/1124/RV2-per-run-steps.md)). The prompt's demo dialogue is still taken for part of the episode | **calibration** ([reviewer.md](docs/reviewer.md)) |
-| writer | few good edits; almost everything measured on 9B NT ([writer.md](docs/writer.md)) | **calibration**; writer input (observations / fix options) and number of edits per node: **ablation** |
-| edit evaluator | wired into the writer's finish (Nov 14), 27B NT (`plain27`); on 26 code edits the author's input layout gives 21 of 26 correct verdicts ([writer.evaluator.md](docs/writer.evaluator.md)) | **calibration**: 9B T in place of 27B NT |
-| tree (`nrhsi/tree.py`) | still uses the roles as of Nov 14: reviewer over K failures, writer with `--input`; not reconciled with the evaluator on finish (the evaluator needs an observation file) | reconcile with the per-run reviewer and the evaluator |
-| measurement | M = 40 without justification, T = 0 | **calibration**; early stopping of children (10/20/40) not ported |
-| search | best node with a non-empty pool | greedy / tree / beam: **ablation** |
-| merging nodes from different branches | none | to do; merge conditions undecided |
-| isolation | reviewer and writer run under `sandbox-exec`: read-only directory, no writes, no network; "/" is the directory root, as in a mounted image | the edited `src/` (hooks) runs outside the sandbox: to do |
-| comparisons | none | Self-Harness, Harness-R1, PRISM, GEPA, ACE on the same models; then a larger model |
+| `alfworld` | `alfworld` 0.4.2, `textworld` 1.7.0, `agentrl-worker` 0.4.0 and what the AgentBench task imports (`openai`, `nltk`, `pyyaml`, `numpy`); Python 3.11 | the game files of ALFWorld release 0.2.2 (`json_2.1.1`) in `benches/alfworld/data/alfworld`, or `$ALFWORLD_DATA` |
+| `appworld` | nothing more: AppWorld runs in its own checkout with its own environment, `$APPWORLD_DIR` (default `~/Projects/appworld`) | AppWorld's `data/` in that checkout |
+| `scienceworld` | `scienceworld` 1.2.3 (needs Java) | comes with the package |
 
-## Models on the stand
+## Running a graph
 
-Profiles are `stands/<name>.json`: model, gateway, generation. The profile is written into the metadata of every run
-(`run.json`: `stand`) and every session (`provenance`). Main profiles:
+```
+python3 -m nrhsi.graph appworld --out runs/my_graph --stand gigachat4
+```
 
-| profile | model | generation | used for |
-|---|---|---|---|
-| `res9t` | Ornith-1.5-9B, MLX 8-bit (`stand9q.sh`) | thinking, budget 2048, T 1.0, top_p 0.95, top_k 20 | reviewer 9B T |
-| `eval9tc` | same | thinking, budget 16384, T 1.0 | evaluator 9B T |
-| `res27`, `plain27` | Qwen3.8-27B oQ4e (`stand27c.sh`) | no thinking, T 0 | reviewer and evaluator 27B NT |
-| `think27` | same | thinking, budget 4096, T 0 | 27B T |
+| option | default | |
+|---|---|---|
+| `--tasks` | 40 | tasks in one measurement |
+| `--seed` | 1 | the seed of everything random: the tasks of a measurement, the runs the drafters read, the order of findings, the leaves that are merged, the sampling of the roles |
+| `--cycles` | 99 | cycles to go through |
+| `--workers` | 2 | tasks measured at the same time |
 
-The executor in the benchmarks runs at T = 0 (AppWorld: seed 100, no `max_tokens`; ALFWorld: `max_tokens` 4096). Who
-currently holds the GPU and how to take and release it: [docs/gpu.md](docs/gpu.md).
+`runs/my_graph/` then holds `graph.json` (the state, saved after every step), `repo/` (the git repository of the
+harness versions), `nodes/ID/` (a node as the roles see it: `README.md`, `src/`, `logs/`), `nodes/ID.review/` and
+`nodes/ID.write/` (the sessions of the roles, a log per session), `tickets/`, `merge/`.
+
+A file `runs/my_graph/STOP` ends the graph before its next session. The same command continues a stopped graph
+from its state: finished sessions are not run again.
+
+To measure one harness by hand:
+
+```
+benches/alfworld/.venv/bin/python benches/alfworld/runner/run.py --view DIR_WITH_SRC --out runs/one --tag one --stand ornith9b --n 40 --seed 5
+```
+
+## More
+
+- [`docs/add-bench.md`](docs/add-bench.md) — what a benchmark consists of and how to add one.
+- [`docs/results.md`](docs/results.md) — the graphs run so far, node by node, with the commits of the code they ran on.

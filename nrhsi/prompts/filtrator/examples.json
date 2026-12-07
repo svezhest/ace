@@ -1,0 +1,41 @@
+[
+  {
+    "run": [
+      7
+    ],
+    "from": 55,
+    "to": 60,
+    "format": "full"
+  },
+  {
+    "outcome": "failed",
+    "event": "model",
+    "grep": [
+      "-c",
+      "some text"
+    ]
+  },
+  {
+    "outcome": "ok",
+    "event": "model",
+    "grep": [
+      "-c",
+      "some text"
+    ]
+  },
+  {
+    "run": [
+      7
+    ],
+    "grep": [
+      "some text"
+    ]
+  },
+  {
+    "run": [
+      7
+    ],
+    "event": "harness",
+    "format": "medium"
+  }
+]

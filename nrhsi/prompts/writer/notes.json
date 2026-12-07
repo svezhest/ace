@@ -1,0 +1,11 @@
+{
+  "no_call": "Your reply contained no tool call. Continue with the tools; call check when you have a change.",
+  "final": "{{why}} bash is no longer available. Edits are still applied, and check still goes to the reviewer; {{turns}} turns remain, then the session ends.",
+  "final_because": {
+    "bash limit": "You have used all your bash calls.",
+    "context": "The context is almost full."
+  },
+  "turns_ran_out": "The turns ran out, so your change went to the reviewer.\n\n",
+  "final_again": "bash is still not available; {{turns}} turns remain for edit and check.",
+  "edit_aside": " (src/bridge.py is not part of the harness, see README.md)"
+}

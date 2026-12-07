@@ -1,0 +1,12 @@
+{
+  "no_call": "Your reply contained no tool call. Continue with the tools; call check when you have a change.",
+  "final": "{{why}} bash is no longer available. Edits are still applied; {{turns}} turns remain, then the session ends with src/ as it is.",
+  "final_because": {
+    "bash limit": "You have used all your bash calls.",
+    "context": "The context is almost full."
+  },
+  "merged_clean": "git merged it without conflicts.",
+  "merged_with_conflicts": "git could not merge the lines both sides changed in {{files}}: they are between conflict markers (<<<<<<< HEAD for develop, =======, >>>>>>> {{branch}}).",
+  "change": "Change {{number}}:\n{{message}}",
+  "no_changes": "(none)"
+}

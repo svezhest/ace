@@ -1,0 +1,61 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "bash",
+      "description": "Run a shell command in the repository. git reads the history; python3 can write only in scratch/. Pipes, ';', '&&', '||', $(...), for/while loops and if work. Long output is truncated: use grep -n, sed -n 'a,bp', head, tail.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The command line"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "edit",
+      "description": "Replace old_string with new_string in a file in src/. old_string must match the file's current text exactly (spaces, line breaks) and occur in it exactly once; an empty old_string writes into an empty file or creates a new one.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file to change, e.g. src/FILE"
+          },
+          "old_string": {
+            "type": "string",
+            "description": "Exact text from the file to replace"
+          },
+          "new_string": {
+            "type": "string",
+            "description": "The text to put in its place"
+          }
+        },
+        "required": [
+          "path",
+          "old_string",
+          "new_string"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "finish",
+      "description": "Ends the session with src/ as it is.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  }
+]

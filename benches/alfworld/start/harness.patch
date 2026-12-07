@@ -1,0 +1,108 @@
+--- a/harness.py
++++ b/harness.py
+@@ -1,4 +1,4 @@
+-"""Agent loop.
++"""ALFWorld agent loop.
+ 
+ Builds the conversation from the prompts in src/ and the task's messages from bridge.py, asks the
+ model for one action per turn (tool `take_action`), hands each reply to the task and runs the hooks
+@@ -13,7 +13,7 @@
+ from hook_types import AfterStep, BeforeAction, BeforeModelCall, Block, EpisodeStart, Hint, Step, Tips
+ 
+ SRC = Path(__file__).parent
+-ACTIONS = None  # how the task lists the valid actions after its text: every benchmark has its own
++ACTIONS = " AVAILABLE ACTIONS: "  # how the task lists the valid actions after its text
+ TOOLS = [{
+     "type": "function",
+     "function": {
+@@ -78,7 +78,8 @@
+     while not episode.finished:
+         steps_left = bridge.STEP_LIMIT - episode.steps
+         hint = call_hook(hooks.make_pre_hint, BeforeModelCall(
+-            earlier_steps=tuple(steps), current_observation=observation, steps_left=steps_left), memory, Hint)
++            earlier_steps=tuple(steps), current_observation=observation, valid_actions=valid_actions,
++            steps_left=steps_left), memory, Hint)
+         if hint:
+             messages.append(user(hint.message))
+ 
+@@ -88,7 +89,7 @@
+ 
+         block = call_hook(hooks.on_before_action, BeforeAction(
+             proposed_action=action, earlier_steps=tuple(steps), current_observation=observation,
+-            steps_left=steps_left), memory, Block)
++            valid_actions=valid_actions, steps_left=steps_left), memory, Block)
+         if block:
+             messages.append(user(block.message))
+             continue
+@@ -96,7 +97,7 @@
+         for m in episode.send(reply):
+             if m["role"] == "tool":
+                 messages.append(m)
+-                observation = m["content"]
++                observation, valid_actions = split_actions(m["content"])
+                 steps.append(Step(action, observation))
+             elif m["role"] == "user":  # the task did not take the reply as an action
+                 messages.append(user(prompt("no_tool_call.md" if not reply.get("tool_calls") else "invalid_tool_call.md")))
+@@ -104,7 +105,8 @@
+             continue
+ 
+         hint = call_hook(hooks.on_post_step, AfterStep(
+-            step=steps[-1], earlier_steps=tuple(steps[:-1]), steps_left=bridge.STEP_LIMIT - episode.steps), memory, Hint)
++            step=steps[-1], earlier_steps=tuple(steps[:-1]), valid_actions=valid_actions,
++            steps_left=bridge.STEP_LIMIT - episode.steps), memory, Hint)
+         if hint:
+             messages.append(user(hint.message))
+     return messages
+--- a/hook_types.py
++++ b/hook_types.py
+@@ -20,6 +20,7 @@
+ class BeforeModelCall:
+     earlier_steps: tuple[Step, ...]
+     current_observation: str
++    valid_actions: tuple[str, ...]
+     steps_left: int
+ 
+ 
+@@ -29,6 +30,7 @@
+     proposed_action: str
+     earlier_steps: tuple[Step, ...]
+     current_observation: str
++    valid_actions: tuple[str, ...]
+     steps_left: int
+ 
+ 
+@@ -37,6 +39,7 @@
+     """`step` has just been taken; it is not in `earlier_steps`."""
+     step: Step
+     earlier_steps: tuple[Step, ...]
++    valid_actions: tuple[str, ...]
+     steps_left: int
+ 
+ 
+--- a/bridge.py
++++ b/bridge.py
+@@ -1,8 +1,23 @@
+-"""Bridge to the benchmark. Not part of the harness: do not edit.
++"""Bridge to the ALFWorld benchmark. Not part of the harness: do not edit.
+ 
++The benchmark is the AgentBench ALFWorld task as published, run outside src/ (a black box: the game,
++the task's rules, its step limit and its check of success). The bridge only carries messages between
++the harness and the task, the way an AgentBench agent talks to it:
++  - start(): the task's first messages — its own system prompt and the opening message with the room,
++    the goal and the valid actions;
++  - send(reply): hands the task one reply of the model, as it is; returns the task's new messages —
++    the environment's answer to the action (role "tool"), or the task's own message when the reply
++    had no usable tool call (role "user");
++  - finished, end: whether the task has ended the episode, and how: {"reason": "finished" | "step limit" |
++    "error", "status": the task's own status, "detail": ...}.
++Every call of send is a step; the task allows STEP_LIMIT steps. Success is checked by the benchmark
++after the episode; the agent never sees anything about it.
+ The model reaches the harness through guard(): the same reply REPEATS times in a row ends the episode
+ (end: "error", detail "repeated reply").
+ """
++STEP_LIMIT = 50  # steps (calls of send) per episode
++
++
+ class Episode:
+     def __init__(self, bench):
+         self._bench = bench

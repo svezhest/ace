@@ -1,0 +1,5 @@
+{
+  "form_medium": "Each event starts with a line `==> NUMBER KIND ROLE <==`, then its text. A long text is shortened: a line that is too long ends with `… (+N chars)`, and when there are many lines, the middle ones are replaced by `… (+N lines)`. The prompt is one event, number 1, printed in parts: each of its messages starts with a line `==> 1 prompt, message K of N: ROLE <==`.",
+  "form_oneline": "Each event is one line: `NUMBER KIND ROLE | text`. `⏎` stands for a line break inside the event. This run is long, so only the beginning of each event is printed: `… (+N chars)` says how much was left out. The prompt is one event, number 1, printed in parts: each of its messages is a line `1 prompt ROLE | text`.",
+  "no_call": "Your reply contained no tool call. Call submit for a failure you found, or call finish."
+}
