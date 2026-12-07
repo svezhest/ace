@@ -107,6 +107,7 @@ python3 -m nrhsi.graph appworld --out runs/my_graph --stand gigachat4
 | `--seed` | 1 | the seed of everything random: the tasks of a measurement, the runs the drafters read, the order of findings, the leaves that are merged, the sampling of the roles |
 | `--cycles` | 99 | cycles to go through |
 | `--workers` | 2 | tasks measured at the same time |
+| `--harness` | the starting harness of the benchmark | the folder of the harness a new graph starts from, e.g. `src/` of a node of another graph |
 
 `runs/my_graph/` then holds `graph.json` (the state, saved after every step), `repo/` (the git repository of the
 harness versions), `nodes/ID/` (a node as the roles see it: `README.md`, `src/`, `logs/`), `nodes/ID.review/` and

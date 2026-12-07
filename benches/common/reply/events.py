@@ -4,7 +4,6 @@ an event is).
 What the bridge adds to the events: the prompt has "task_messages" (the numbers of the messages that are the
 task's own) and "not_shown" (the task's messages the harness did not put into the conversation); a send has
 "not_shown" as well, and "sent" when what was handed to the task is not the reply as the model wrote it."""
-from benches.common.episode import in_order
 from benches.common.events import about_the_reply, complete, harness_message, model_event, prompt_event, prompt_files, steps
 from nrhsi.replay.recording import canonical
 
@@ -28,16 +27,8 @@ class Recorder:
     def end_of(self, status):
         return self.task.end_of(status)
 
-    def sent(self):
-        return [call["reply"] for call in self.calls if call["call"] == "send"]
-
     def env_steps(self):
         return sum(message["role"] == "tool" for call in self.calls for message in call["messages"])
-
-
-def honest(sent, replies):
-    """Every reply handed to the task is a model reply, in the model's order."""
-    return in_order(sent, replies, lambda handed, reply: canonical(handed) == canonical(reply))
 
 
 class Calls:

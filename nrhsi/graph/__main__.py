@@ -15,7 +15,12 @@ def main():
     parser.add_argument("--cycles", type=int, default=99, help="cycles to go through")
     parser.add_argument("--workers", type=int, default=2, help="tasks measured at the same time")
     parser.add_argument("--stand", required=True, help="the stand profile, stands/NAME.json: the model of the harness and of every role")
-    Graph(parser.parse_args()).run()
+    parser.add_argument("--harness", help="the folder of the harness a new graph starts from, e.g. src/ of a node of "
+                                          "another graph; without it, the starting harness of the benchmark")
+    options = parser.parse_args()
+    if options.harness and not bench.Bench(options.bench).takes(options.harness):
+        parser.error(f"{options.harness} is not a harness of {options.bench}: its bridge.py is not the benchmark's")
+    Graph(options).run()
 
 
 if __name__ == "__main__":

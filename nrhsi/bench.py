@@ -2,6 +2,7 @@
 import json
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from nrhsi import ROOT
@@ -18,6 +19,13 @@ class Bench:
     def __init__(self, name):
         self.name, self.folder = name, BENCHES / name
         self.task_protocol = json.loads((self.folder / "bench.json").read_text())["task_protocol"]
+
+    def takes(self, harness):
+        """Whether the folder is a harness of this benchmark: its bridge is the benchmark's own."""
+        with tempfile.TemporaryDirectory() as folder:
+            self.start_harness(f"{folder}/src")
+            bridge, own = Path(harness, "bridge.py"), Path(folder, "src", "bridge.py")
+            return bridge.is_file() and bridge.read_text() == own.read_text()
 
     @property
     def readme(self):

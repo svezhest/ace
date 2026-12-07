@@ -68,7 +68,7 @@ class Graph:
         self.state["starts"].append({"time": time.strftime("%Y-%m-%d %H:%M"), "code": code,
                                      "options": vars(self.options)})
         self.state["end"] = None
-        self.repo.start(self.bench)
+        self.repo.start(self.bench, self.options.harness)
         if not self.nodes:
             self.add_root(1)
         self.save()

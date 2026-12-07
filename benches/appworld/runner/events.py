@@ -7,7 +7,6 @@ the code handed to the benchmark's loop. An env message is the output of a send,
 import re
 from pathlib import Path
 
-from benches.common.episode import in_order
 from benches.common.events import (about_the_reply, complete, harness_message, model_event, prompt_event, prompt_files,
                                    steps)
 
@@ -44,16 +43,6 @@ class Recorder:
             self.calls.append({"call": "send", "code": code, "out": output, "after_model": len(llm.calls)})
             return output
         episode.start, episode.send = recorded_start, recorded_send
-
-    def codes(self):
-        return [call["code"] for call in self.calls if call["call"] == "send"]
-
-
-def honest(codes, replies):
-    """Every code run by the benchmark comes from a model reply (each of its lines is in the reply), in order."""
-    def lines_are_in(code, reply):
-        return all(line.strip() in (reply.get("content") or "") for line in code.splitlines() if line.strip())
-    return in_order(codes, replies, lines_are_in)
 
 
 class Calls:

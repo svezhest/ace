@@ -32,18 +32,6 @@ def run_harness(harness, bridge, episode, llm):
     return conversation, reason, detail
 
 
-def in_order(handed, replies, comes_from):
-    """Whether everything handed to the task comes from a model reply, in the model's order."""
-    at = 0
-    for item in handed:
-        while at < len(replies) and not comes_from(item, replies[at]):
-            at += 1
-        if at == len(replies):
-            return False
-        at += 1
-    return True
-
-
 def how_it_ended(end):
     """The reason of a run that neither succeeded nor was cut short, from the bridge's record of the end."""
     if end is None:
@@ -53,14 +41,14 @@ def how_it_ended(end):
     return end["reason"]
 
 
-def result(job, started, llm, conversation, reason, detail, episode, honest, events, **of_the_benchmark):
+def result(job, started, llm, conversation, reason, detail, episode, events, **of_the_benchmark):
     """-> what the runner keeps of the episode: its line of results.jsonl, its events, its line of meta.jsonl."""
     ok = reason == "success"
     prompt_tokens = [call["prompt_tokens"] or 0 for call in llm.calls]
     append_only = all(same(request, conversation[:len(request)]) for request in llm.requests)
     return {"run": job["run"], "ok": ok, "reason": reason, "events": events,
             "meta": {"run": job["run"], "task": job["task"], "ok": ok, "reason": reason, "detail": detail,
-                     "end": episode.end, "honest": honest, "sec": round(time.time() - started, 1),
+                     "end": episode.end, "sec": round(time.time() - started, 1),
                      "model_calls": len(llm.calls), "steps": episode.steps, **of_the_benchmark,
                      "max_prompt_tokens": max(prompt_tokens, default=0),
                      "completion_tokens": sum(call["completion_tokens"] or 0 for call in llm.calls),

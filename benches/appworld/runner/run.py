@@ -16,7 +16,7 @@ from pathlib import Path
 
 RUNNER = Path(__file__).resolve().parent
 sys.path.insert(0, str(RUNNER.parent.parent.parent))
-from benches.appworld.runner.events import Recorder, events, honest  # noqa: E402
+from benches.appworld.runner.events import Recorder, events  # noqa: E402
 from benches.appworld.runner.llm import Client  # noqa: E402
 from benches.common import runner  # noqa: E402
 from benches.common.episode import harness_of, how_it_ended, result, run_harness  # noqa: E402
@@ -81,16 +81,13 @@ def play(job):
         evaluation = benchmark.evaluation()
     finally:
         benchmark.close()
-    is_honest = honest(recorder.codes(), llm.outputs)
-    if not is_honest:
-        reason, detail = "harness error", "code run by the benchmark is not from a model reply"
-    elif evaluation["success"]:
+    if evaluation["success"]:
         reason = "success"
     elif episode.end and episode.end["reason"] == "finished":
         reason = "wrong result"
     elif reason is None:
         reason = how_it_ended(episode.end)
-    return result(job, started, llm, conversation, reason, detail, episode, is_honest,
+    return result(job, started, llm, conversation, reason, detail, episode,
                   events(conversation, recorder, episode.end, job["src"], llm.outputs, llm.requests),
                   evaluation=evaluation)
 

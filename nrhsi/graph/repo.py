@@ -13,13 +13,16 @@ class Repo:
     def git(self, *arguments, **options):
         return git(self.path, *arguments, **options)
 
-    def start(self, bench):
-        """The first commit: the harness the benchmark starts from."""
+    def start(self, bench, harness=None):
+        """The first commit: the harness the graph starts from — the given folder, or what the benchmark starts from."""
         if os.path.isdir(f"{self.path}/.git"):
             return
         shutil.rmtree(self.path, ignore_errors=True)
         os.makedirs(self.path)
-        bench.start_harness(f"{self.path}/src")
+        if harness:
+            shutil.copytree(harness, f"{self.path}/src", ignore=shutil.ignore_patterns("__pycache__"))
+        else:
+            bench.start_harness(f"{self.path}/src")
         self.git("init", "-q", "-b", "develop")
         with open(f"{self.path}/.git/info/exclude", "a") as f:
             f.write("__pycache__/\n")
