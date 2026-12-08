@@ -46,6 +46,39 @@ All roles are subclasses of one agent (`nrhsi/agents/`): `BasicAgent` asks a mod
 message, the notes of the harness, the descriptions of its tools — are in `nrhsi/prompts/`; what a tool answers is
 next to the tool.
 
+## A graph starts from the benchmark's own agent
+
+The starting harness of a benchmark is the agent the benchmark was published with, not one written for the method.
+The score of the root is then the published baseline on the stand's model, and what a graph gains is counted from
+there. The stand has no rule of its own inside an episode: an episode ends when the benchmark ends it.
+
+Each of these is shown by code, against the original at a fixed commit and without calling a model:
+
+| benchmark | the original | what `benches/NAME/original.py` shows | what is not the original's |
+|---|---|---|---|
+| `appworld` | the ReAct agent of AppWorld, `simplified_react_code_agent`, at [`42b5bcf`](https://github.com/StonyBrookNLP/appworld/tree/42b5bcf3cd334fee33f0c37c02070a9f5807add5) | `starting_prompt.md` is the agent's prompt file byte for byte. The original agent and the starting harness play the same task against the same scripted model: they ask the model the same call by call, and AppWorld evaluates what they did the same. The loop of an episode is AppWorld's own `Agent.solve_tasks`, the harness standing where the agent does | nothing in an episode |
+| `alfworld` | the ALFWorld task of AgentBench at [`d1e4a10`](https://github.com/THUDM/AgentBench/tree/d1e4a10db08c87075c78972e48ecc182be03e2d5), with the parameters of the baseline of Harness-R1 at [`2b3f125`](https://github.com/DeepExperience/Harness-R1/tree/2b3f125710ed14ea8a863e6b39a2eb9951cc7181) | the files of the task are AgentBench's byte for byte; the tool and the system prompt are the task's. The task talking to a scripted model directly and the starting harness on the same game ask the model the same call by call and end the same | two things are Harness-R1's and not AgentBench's: 50 steps an episode (AgentBench: 20) and the sentence the model is told after a reply without a tool call |
+| `scienceworld` | none | — | the whole starting harness: it was written for this repository on the pattern of ALFWorld's and is not a published agent, so its scores do not compare with published ones |
+
+```
+benches/appworld/.venv/bin/python benches/appworld/original.py [--experiment FOLDER]
+benches/alfworld/.venv/bin/python benches/alfworld/original.py [--node FOLDER]
+```
+
+By default the scripted model says a few lines made to reach the corners of the loop: a reply without code or
+without a tool call, two blocks of code, an unfinished block, broken arguments, an error, a repeated action, an
+episode that never finishes. With the option it says what a real model said:
+
+| benchmark | the lines of the model | episodes the same | calls of the model |
+|---|---|---|---|
+| `appworld` | what Ornith 1.5 9B answered the original agent on the 57 tasks of AppWorld's dev set (`--experiment`, an experiment made by AppWorld's own `appworld run`) | 57 of 57, with the 12 successes of the original's evaluation | 1,794 |
+| `alfworld` | what Ornith 1.5 9B said in the 40 runs of the root of `graph2_alf` (`--node`) | 40 of 40 | 1,283 |
+
+Two things outside an episode differ from how the benchmarks are reported. A node is measured on a sample of the
+benchmark's train tasks, never on its test set, so a score of a node is not a leaderboard number. And the original
+client of AppWorld puts on the wire fields that say nothing to the model — the fields of an earlier reply it left
+null, and a mark on the last message for providers that cache prompts — which the method's client does not send.
+
 ## Layout
 
 ```

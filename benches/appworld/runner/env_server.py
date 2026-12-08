@@ -7,7 +7,7 @@ with the harness as the agent. Fixture, and nothing else: HarnessAgent(Agent) â€
                                           harness sends (one ExecutionIO; no usage); a stop of the harness
                                           is Status(failed=True);
   log_usage                               also keeps world.task_completed(), the loop's own check right after;
-parameters as in the experiment config (experiments/configs/ornith9b_react_dev.jsonnet): max_steps 50,
+parameters as in every published config of the ReAct agent (experiments/configs/simplified_react_code_agent/): max_steps 50,
 appworld_config {random_seed 100, raise_on_extra_parameters true}, usage limits, logger.
   /start     solve_tasks([task_id]) (in the main thread: AppWorld's timeouts use SIGALRM); returns when the
              loop asks for the first step
@@ -37,7 +37,7 @@ from appworld.evaluator import evaluate_task  # noqa: E402
 from appworld_agents.code.common.usage_tracker import Usage  # noqa: E402
 from appworld_agents.code.simplified.agent import Agent, ExecutionIO, Status  # noqa: E402
 
-AGENT_CONFIG = {  # experiments/configs/ornith9b_react_dev.jsonnet, without the model (the harness is the agent)
+AGENT_CONFIG = {  # experiments/configs/simplified_react_code_agent/, without the model (the harness is the agent)
     "model_config": {"name": "harness", "client_name": "openai", "api_type": "chat_completions",
                      "cost_per_token": {"input_cache_hit": 0.0, "input_cache_miss": 0.0,
                                         "input_cache_write": 0.0, "output": 0.0}},
@@ -123,13 +123,16 @@ class Episode:
         return True
 
     def finish(self):
-        if not CachedDBHandler.is_empty():
-            raise RuntimeError("cached DB handler is not empty after close")
-        CachedDBHandler.reset()
-        tracker = evaluate_task(task_id=self.task_id, experiment_name=self.experiment,
-                                suppress_errors=True, save_report=True)
-        CachedDBHandler.reset()
-        return tracker.to_dict()
+        return evaluation(self.task_id, self.experiment)
+
+
+def evaluation(task_id, experiment):
+    if not CachedDBHandler.is_empty():
+        raise RuntimeError("cached DB handler is not empty after close")
+    CachedDBHandler.reset()
+    tracker = evaluate_task(task_id=task_id, experiment_name=experiment, suppress_errors=True, save_report=True)
+    CachedDBHandler.reset()
+    return tracker.to_dict()
 
 
 def in_main_thread(main_thread, function):

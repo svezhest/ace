@@ -79,6 +79,11 @@ A starting harness is made layer by layer, each layer a `harness.patch` and the 
 Keep the benchmark's patch to what the benchmark needs: how its task is spoken to and what its prompt says.
 `bridge.py` must expose `Episode` with `start`, `send`, `steps`, `finished`, `end`, and `STEP_LIMIT`.
 
+Take the agent the benchmark was published with, and nothing of your own inside an episode: the root of a graph
+is then the published baseline. Show it with a `benches/NAME/original.py` next to the benchmark — the original at a
+fixed commit and the starting harness play the same tasks against one scripted model (`benches/common/scripted_model.py`),
+and what they ask the model is compared call by call (see `benches/appworld/original.py`).
+
 To see the harness a graph would start from:
 
 ```
