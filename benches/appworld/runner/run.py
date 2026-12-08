@@ -16,10 +16,11 @@ from pathlib import Path
 
 RUNNER = Path(__file__).resolve().parent
 sys.path.insert(0, str(RUNNER.parent.parent.parent))
-from benches.appworld.runner.events import Recorder, events  # noqa: E402
+from benches.appworld.runner.events import events  # noqa: E402
 from benches.appworld.runner.llm import Client  # noqa: E402
 from benches.common import runner  # noqa: E402
 from benches.common.episode import bridge_and_harness_of, how_it_ended, record_of_episode, run_harness  # noqa: E402
+from benches.common.text.events import Recorder  # noqa: E402
 
 APPWORLD = Path(os.environ.get("APPWORLD_DIR") or Path.home() / "Projects" / "appworld")
 START_SECONDS = 300

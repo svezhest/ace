@@ -1,14 +1,12 @@
-"""The event log of an AppWorld episode: the task runs the code of the model's reply (benches/common/events.py
-says what an event is).
+"""The event log of an AppWorld episode: the task runs the code of the model's reply (benches/common/text/events.py
+says what the events of such a task are).
 
-What the bridge adds to the events: the prompt and every later start have what start filled ("template": the file
-in src/, "slots": the values put into its slots; or "text", when the text is not that file); a send has "sent":
-the code handed to the benchmark's loop. An env message is the output of a send, as the model received it."""
+What a start adds: the prompt and every later start have what start filled ("template": the file in src/, "slots":
+the values put into its slots; or "text", when the text is not that file)."""
 import re
 from pathlib import Path
 
-from benches.common.events import (complete, harness_event_about_reply, harness_message, model_event,
-                                   names_of_prompt_files_by_text, prompt_event, steps)
+from benches.common.text import events as of_text_task
 
 SLOT = re.compile(r"\{\{\s*([\w.]+)\s*\}\}")
 
@@ -25,77 +23,11 @@ def slots_of(template, text):
     return slots
 
 
-class Recorder:
-    def __init__(self, episode, llm):
-        self.calls = []
-        start, send = episode.start, episode.send
-
-        def recorded_start(text):
-            filled = start(text)
-            self.calls.append({"call": "start", "text": text, "out": filled, "after_model": len(llm.calls)})
-            return filled
-
-        def recorded_send(code):
-            output = send(code)
-            self.calls.append({"call": "send", "code": code, "out": output, "after_model": len(llm.calls)})
-            return output
-        episode.start, episode.send = recorded_start, recorded_send
-
-
-class Calls:
-    def __init__(self, calls, src):
-        self.waiting = list(calls)
-        self.template = (Path(src) / "starting_prompt.md").read_text()
-
-    def first_start(self):
-        first = next((call for call in self.waiting if call["call"] == "start"), None)
-        if first is None:
-            return {}
-        self.waiting.remove(first)
-        return self.filled(first)
-
-    def filled(self, start):
-        slots = slots_of(start["text"], start["out"]) if start["text"] == self.template.lstrip() else None
-        return {"text": start["text"]} if slots is None else {"template": "src/starting_prompt.md", "slots": slots}
-
-    def made_by(self, model_calls):
-        made = [call for call in self.waiting if call["after_model"] <= model_calls]
-        self.waiting = [call for call in self.waiting if call["after_model"] > model_calls]
-        return made
-
-    def events(self, calls):
-        return [{"event": "bridge", "call": "start", **self.filled(call)} if call["call"] == "start" else
-                {"event": "bridge", "call": "send", "sent": call["code"]} for call in calls]
-
-
-def behind(message, made):
-    send = next((call for call in made if call["call"] == "send"), None)
-    if send is None or message["role"] != "user" or (send["out"] or "") not in (message.get("content") or ""):
-        return None
-    count = made.index(send) + 1
-    while count < len(made) and made[count]["call"] == "start":
-        count += 1
-    taken, made[:] = made[:count], made[count:]
-    return taken
-
-
 def events(conversation, recorder, end, src, replies, requests):
-    files, calls = names_of_prompt_files_by_text(src), Calls(recorder.calls, src)
-    log = [{**prompt_event(requests, conversation), **calls.first_start()}]
-    log += calls.events(calls.made_by(0))
-    for number, step in enumerate(steps(requests, replies, conversation), 1):
-        model = model_event(step.reply) if step.reply is not None else None
-        log += [model] if model else []
-        made = calls.made_by(number)
-        if step.history is not None:
-            log += calls.events(made) + [{"event": "harness", "history": step.history}]
-            continue
-        log += harness_event_about_reply(step, model)
-        for message in step.added:
-            calls_behind = behind(message, made)
-            if calls_behind is None:
-                log.append(harness_message(message, files))
-            else:
-                log += calls.events(calls_behind) + [{"event": "env", "message": message}]
-        log += calls.events(made)
-    return complete(log + calls.events(calls.waiting), end, conversation)
+    template = (Path(src) / "starting_prompt.md").read_text()
+
+    def what_start_filled(start):
+        text, = start["asked"]
+        slots = slots_of(text, start["out"]) if text == template.lstrip() else None
+        return {"text": text} if slots is None else {"template": "src/starting_prompt.md", "slots": slots}
+    return of_text_task.events(conversation, recorder, end, src, replies, requests, what_start_filled)
