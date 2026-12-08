@@ -1,5 +1,5 @@
-"""Shows that the starting harness of ALFWorld is the ALFWorld task of AgentBench, played with the two parameters
-of Harness-R1's baseline.
+"""Shows that the starting harness of ALFWorld is the baseline of Harness-R1: the ALFWorld task of AgentBench,
+played with Harness-R1's two parameters.
 
     benches/alfworld/.venv/bin/python benches/alfworld/original.py [--games N] [--node FOLDER]
 
