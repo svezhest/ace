@@ -4,6 +4,7 @@
   "model": "ornith15-9b",
   "served_model": "ornith15-9b-mlx-8bit",
   "context_window": 131072,
+  "counts_tokens": true,
   "worker": {
     "port": 50051,
     "count": 1,
