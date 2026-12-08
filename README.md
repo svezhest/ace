@@ -58,11 +58,12 @@ Each of these is shown by code, against the original at a fixed commit and witho
 |---|---|---|---|
 | `appworld` | the ReAct agent of AppWorld, `simplified_react_code_agent`, at [`42b5bcf`](https://github.com/StonyBrookNLP/appworld/tree/42b5bcf3cd334fee33f0c37c02070a9f5807add5) | `starting_prompt.md` is the agent's prompt file byte for byte. The original agent and the starting harness play the same task against the same scripted model: they ask the model the same call by call, and AppWorld evaluates what they did the same. The loop of an episode is AppWorld's own `Agent.solve_tasks`, the harness standing where the agent does | nothing in an episode |
 | `alfworld` | the baseline of Harness-R1 at [`2b3f125`](https://github.com/DeepExperience/Harness-R1/tree/2b3f125710ed14ea8a863e6b39a2eb9951cc7181): the ALFWorld task of AgentBench at [`d1e4a10`](https://github.com/THUDM/AgentBench/tree/d1e4a10db08c87075c78972e48ecc182be03e2d5), played with Harness-R1's parameters | the files of the task are AgentBench's byte for byte; the tool and the system prompt are the task's. The task talking to a scripted model directly and the starting harness on the same game ask the model the same call by call and end the same. The steps of an episode and the sentence after a reply without a tool call are read from Harness-R1's copy of AgentBench | nothing in an episode. Against AgentBench as published the baseline differs in those two: 50 steps an episode (AgentBench: 20) and the sentence the model is told after a reply without a tool call |
-| `scienceworld` | none | — | the whole starting harness: it was written for this repository on the pattern of ALFWorld's and is not a published agent, so its scores do not compare with published ones |
+| `scienceworld` | the zero-shot agent of TALES at [`fdbdf2b`](https://github.com/microsoft/tale-suite/tree/fdbdf2beea278f62b73ae468de00316a480de77b): the code TALES's experiments were run on, with the fix that lets its agents load | `starting_prompt.md` is the agent's `SYSTEM_PROMPT`. TALES itself, run by the command of its own script — the zero-shot agent in conversation mode, 100 steps a game — and the starting harness play the same game against the same scripted model: they ask the model the same call by call, and the game ends the same: the highest score, the steps, the times it started again | nothing in an episode |
 
 ```
 benches/appworld/.venv/bin/python benches/appworld/original.py [--experiment FOLDER]
 benches/alfworld/.venv/bin/python benches/alfworld/original.py [--node FOLDER]
+benches/scienceworld/.venv/bin/python benches/scienceworld/original.py [--games N]
 ```
 
 By default the scripted model says a few lines made to reach the corners of the loop: a reply without code or
@@ -74,14 +75,24 @@ episode that never finishes. With the option it says what a real model said:
 | `appworld` | what Ornith 1.5 9B answered the original agent on the 57 tasks of AppWorld's dev set (`--experiment`, an experiment made by AppWorld's own `appworld run`) | 57 of 57, with the 12 successes of the original's evaluation | 1,794 |
 | `alfworld` | what Ornith 1.5 9B said in the 40 runs of the root of `graph2_alf` (`--node`) | 40 of 40 | 1,283 |
 
+For ScienceWorld the scripted model also says the simulator's own solution of the game, alone and after a failed
+task, so a game is played to the full score and through a restart; the games are test variations, the only ones
+TALES plays at that commit. ScienceWorld 1.2.3 — the version on PyPI, which TALES installs — does not always
+show a game the same way twice: the order in which it lists the objects of a room changes from process to
+process, and with it a reading taken later. Then the two differ where the simulator does. In three runs of 9
+games (3 games, each with 3 scripts) 5, 6 and 3 were the same call by call; in every other the first difference
+was such a text of the simulator. All ended the same.
+
 Three things outside an episode differ from how the benchmarks are reported. A node is measured on a sample of the
-benchmark's train tasks, never on its test set, so a score of a node is not a leaderboard number. And the original
+benchmark's train tasks, never on its test set, and counts the tasks done in full — in ScienceWorld the games
+that reached the full score, where TALES reports the mean highest score — so a score of a node is not a
+leaderboard number. And the original
 client of AppWorld puts on the wire fields that say nothing to the model — the fields of an earlier reply it left
 null, and a mark on the last message for providers that cache prompts — which the method's client does not send.
 And how the model is sampled in an episode — the temperature, the seed, the length a reply may reach
 (`max_tokens`) — belongs to the stand and is read from its profile, `executor` in `stands/NAME.json`: on
-`gigachat4` a reply ends at 4,096 tokens on every benchmark, on `ornith9b` at 4,096 on ALFWorld and nowhere on
-AppWorld.
+`gigachat4` a reply ends at 4,096 tokens on every benchmark, on `ornith9b` at 4,096 on ALFWorld, at 100 on
+ScienceWorld (the limit TALES's agent sets) and nowhere on AppWorld.
 
 ## Layout
 
@@ -97,7 +108,7 @@ nrhsi/
   bench.py  stand.py  tickets.py  runs.py  git.py
 benches/
   common/     what all benchmarks share: the runner, an episode and its event log, the model client,
-              the harness template, and what the benchmarks with one task protocol share (reply/)
+              the harness template, and what the benchmarks with one task protocol share (reply/, text/)
   alfworld/  appworld/  scienceworld/     README.md, bench.json, splits.json, make_splits.py, runner/, start/,
                                           task/ (the task side of an episode, where the benchmark has no server)
 stands/       stand profiles: the model and how every role calls it; what starts the stand
@@ -131,7 +142,7 @@ per benchmark) and of the roles (`agent`, with `filtrator` and `evaluator` sampl
 |---|---|---|
 | `alfworld` | `alfworld` 0.4.2, `textworld` 1.7.0, `agentrl-worker` 0.4.0 and what the AgentBench task imports (`openai`, `nltk`, `pyyaml`, `numpy`); Python 3.11 | the game files of ALFWorld release 0.2.2 (`json_2.1.1`) in `benches/alfworld/data/alfworld`, or `$ALFWORLD_DATA` |
 | `appworld` | nothing more: AppWorld runs in its own checkout with its own environment, `$APPWORLD_DIR` (default `~/Projects/appworld`) | AppWorld's `data/` in that checkout |
-| `scienceworld` | `scienceworld` 1.2.3 (needs Java) | comes with the package |
+| `scienceworld` | `scienceworld` 1.2.3 (needs Java). For `original.py` also what TALES's zero-shot agent imports: `llm` 0.31 (TALES at that commit does not run on 0.32 and later), `gymnasium`, `numpy`, `pandas`, `wandb`, `tiktoken`, `transformers`, `tenacity`, `termcolor`, `tqdm` | comes with the package |
 
 ## Running a graph
 

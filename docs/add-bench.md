@@ -1,12 +1,12 @@
 # Adding a benchmark
 
 A benchmark is a folder `benches/NAME/`. The method learns everything about it from there; no other code names a
-benchmark. ScienceWorld was added this way, on top of what ALFWorld already had, with one file for the task, one
-for the runner and a starting harness.
+benchmark. ScienceWorld was added this way: one file for the game, a runner, a starting harness and the check
+against the original.
 
 ```
 benches/NAME/
-  bench.json      {"task_protocol": "reply" | "code"}
+  bench.json      {"task_protocol": "reply" | "code" | "action"}
   README.md       what a role is told about src/ and logs/ of a node
   splits.json     {"train": [task, …], "val": […], "test": […]}; a graph measures on train only
   make_splits.py  how splits.json was made from the benchmark's own data
@@ -23,14 +23,17 @@ through the bridge decides the protocol, and the protocol decides how recorded r
 (`nrhsi/replay/tasks.py`):
 
 - **`reply`** — the model's reply goes to the task as it is, tool calls included, and the task answers with chat
-  messages. ALFWorld and ScienceWorld. The task is an object with `start()`, `interact(reply)` — both return
-  `{"messages", "status", "finish"}` — `end_of(status)`, `won()`, `close()`: see
-  `benches/scienceworld/task/fixture.py`, 90 lines over the simulator.
+  messages. ALFWorld. The task is an object with `start()`, `interact(reply)` — both return
+  `{"messages", "status", "finish"}` — `end_of(status)`, `won()`, `close()`: see `benches/alfworld/task/fixture.py`.
 - **`code`** — the harness takes code out of the reply and the task runs it and returns what it printed. AppWorld.
+- **`action`** — the harness takes an action out of the reply, a line of text, and the task answers with a text.
+  ScienceWorld: see `benches/scienceworld/task/game.py`, 70 lines over the simulator.
 
 A benchmark with the `reply` protocol reuses `benches/common/reply/` whole: the episode, the model client, the
-event log. One with another way of talking to its task needs its own, as `benches/appworld/runner/` has, built
-from what every protocol shares (`benches/common/episode.py`, `benches/common/events.py`).
+event log. In the other two the task is sent a text and answers with a text; they share the event log of such a
+task, `benches/common/text/events.py`, and have a runner and a model client of their own
+(`benches/appworld/runner/`, `benches/scienceworld/runner/`), built from what every protocol shares
+(`benches/common/episode.py`, `benches/common/events.py`).
 
 ## 2. The runner
 
@@ -82,7 +85,8 @@ Keep the benchmark's patch to what the benchmark needs: how its task is spoken t
 Take the agent the benchmark was published with, and nothing of your own inside an episode: the root of a graph
 is then the published baseline. Show it with a `benches/NAME/original.py` next to the benchmark — the original at a
 fixed commit and the starting harness play the same tasks against one scripted model (`benches/common/scripted_model.py`),
-and what they ask the model is compared call by call (see `benches/appworld/original.py`).
+and what they ask the model is compared call by call (see `benches/appworld/original.py`, or
+`benches/scienceworld/original.py`, where the original is run by its own published command).
 
 To see the harness a graph would start from:
 

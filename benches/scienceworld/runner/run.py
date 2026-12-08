@@ -5,11 +5,15 @@
 The tasks of a measurement are spread evenly over the task types."""
 import random
 import sys
+import time
 from pathlib import Path
 
 BENCH = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BENCH.parent.parent))
 from benches.common import runner  # noqa: E402
+from benches.common.episode import bridge_and_harness_of, how_it_ended, record_of_episode, run_harness  # noqa: E402
+from benches.common.text.events import Recorder, events  # noqa: E402
+from benches.scienceworld.runner.llm import Client  # noqa: E402
 
 
 def evenly_over_types(tasks, n, seed):
@@ -26,12 +30,24 @@ def evenly_over_types(tasks, n, seed):
 
 
 def play(job):
-    from benches.common.reply import episode
-    from benches.scienceworld.task import fixture
-    task = fixture.Task(job["task"])
-    result = episode.play(job, task)
-    result["meta"]["score"] = task.score
-    return result
+    from benches.scienceworld.task.game import Game
+    bridge, harness = bridge_and_harness_of(job["src"])
+    started = time.time()
+    game = Game(job["task"])
+    try:
+        llm = Client(job["gen"], job["wall_limit"])
+        episode = bridge.Episode(game)
+        recorder = Recorder(episode, llm)
+        conversation, reason, detail = run_harness(harness, episode, llm)
+    finally:
+        game.close()
+    if game.won:
+        reason = "success"
+    elif reason is None:
+        reason = how_it_ended(episode.end)
+    return record_of_episode(job, started, llm, conversation, reason, detail, episode,
+                             events(conversation, recorder, episode.end, job["src"], llm.outputs, llm.requests),
+                             score=game.highscore, restarts=game.restarts)
 
 
 if __name__ == "__main__":

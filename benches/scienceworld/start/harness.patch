@@ -2,102 +2,92 @@
 +++ b/harness.py
 @@ -1,8 +1,9 @@
 -"""Agent loop.
-+"""ScienceWorld agent loop.
++"""ScienceWorld agent loop (the zero-shot agent of TALES).
  
- Builds the conversation from the prompts in src/ and the task's messages from bridge.py, asks the
- model for one action per turn (tool `take_action`), hands each reply to the task and runs the hooks
- from hooks.py. The task ends the episode; an action that a hook blocks is not handed to the task.
-+The task takes the first tool call of a reply as the action and answers every further call of it as not taken.
+-Builds the conversation from the prompts in src/ and the benchmark's messages from bridge.py, asks the
+-model for the next step, hands each step to the benchmark and runs the hooks from hooks.py, until the
+-benchmark ends the episode. A step that a hook blocks is not handed to the benchmark.
++Builds the conversation from the prompt in src/ and the game's texts from bridge.py: every text of the game is a
++user message that ends with the mark of the game's prompt, "> ". Asks the model for the next action — its reply,
++without the spaces around it, is the action — hands it to the game and runs the hooks from hooks.py, until the
++game ends the episode. An action that a hook blocks is not handed to the game.
  """
- import copy
- import json
-@@ -13,7 +14,7 @@
- from hook_types import AfterStep, BeforeAction, BeforeModelCall, Block, EpisodeStart, Hint, Step, Tips
+ from pathlib import Path
  
- SRC = Path(__file__).parent
--ACTIONS = None  # how the task lists the valid actions after its text: every benchmark has its own
-+ACTIONS = "\n\nACTIONS (OBJ is an object you name):\n"  # how the task lists the action templates after its opening text
- TOOLS = [{
-     "type": "function",
-     "function": {
-@@ -45,7 +46,7 @@
+@@ -21,6 +22,10 @@
+     return {"role": "user", "content": text}
  
  
- def split_actions(text):
--    """Task text -> (observation, valid actions)."""
-+    """The task's opening text -> (the goal and the place, action templates)."""
-     text, _, actions = text.partition(ACTIONS)
-     return text, tuple(a for a in actions.strip().split("\n") if a)
- 
-@@ -64,10 +65,10 @@
-     steps = []
-     tools = copy.deepcopy(TOOLS)
-     first = [m for m in episode.start() if m["role"] == "user"]  # the task's own system prompt is replaced
--    observation, valid_actions = split_actions(first[0]["content"])
-+    observation, action_templates = split_actions(first[0]["content"])
-     system = prompt("starting_prompt.md")
-     start = call_hook(hooks.on_init, EpisodeStart(
--        task=observation, valid_actions=valid_actions, step_limit=bridge.STEP_LIMIT), memory, Tips)
-+        task=observation, action_templates=action_templates, step_limit=bridge.STEP_LIMIT), memory, Tips)
++def game_says(text):
++    return user(f"{text}\n> ")
++
++
+ def call_hook(hook, moment, memory, may_return):
+     out = hook(moment, memory)
+     if out is not None and not isinstance(out, may_return):
+@@ -37,7 +42,7 @@
+     start = call_hook(hooks.on_init, EpisodeStart(task=observation, step_limit=bridge.STEP_LIMIT), memory, Tips)
      if start and start.tips:
          system += "\n\nSome tips that may help for this task:\n" + "\n".join(f"- {t}" for t in start.tips)
-     if start and start.action_tool_note:
-@@ -93,14 +94,16 @@
-             messages.append(user(block.message))
+-    messages = [{"role": "system", "content": system}, user(observation)]
++    messages = [{"role": "system", "content": system}, game_says(observation)]
+ 
+     while not episode.finished:
+         steps_left = bridge.STEP_LIMIT - episode.steps
+@@ -47,8 +52,8 @@
+             messages.append(user(hint.message))
+ 
+         reply = llm(messages)
+-        messages.append(reply)
+-        action = reply.get("content") or ""
++        action = (reply.get("content") or "").strip()
++        messages.append({"role": "assistant", "content": f"{action}\n"})
+ 
+         block = call_hook(hooks.on_before_action, BeforeAction(
+             proposed_action=action, earlier_steps=tuple(steps), current_observation=observation,
+@@ -58,7 +63,7 @@
              continue
  
-+        taken = False
-         for m in episode.send(reply):
-             if m["role"] == "tool":
-                 messages.append(m)
--                observation = m["content"]
--                steps.append(Step(action, observation))
-+                if not taken:  # the answer to the action; the rest are the task's notes to the further calls
-+                    taken, observation = True, m["content"]
-+                    steps.append(Step(action, observation))
-             elif m["role"] == "user":  # the task did not take the reply as an action
-                 messages.append(user(prompt("no_tool_call.md" if not reply.get("tool_calls") else "invalid_tool_call.md")))
--        if messages[-1]["role"] != "tool":  # no action was taken: no post-step hook
-+        if not taken:  # no action was taken: no post-step hook
-             continue
+         observation = episode.send(action)
+-        messages.append(user(observation))
++        messages.append(game_says(observation))
+         steps.append(Step(action, observation))
  
          hint = call_hook(hooks.on_post_step, AfterStep(
---- a/hook_types.py
-+++ b/hook_types.py
-@@ -11,8 +11,9 @@
- 
- @dataclass(frozen=True)
- class EpisodeStart:
-+    """`task`: the goal and the description of the place; `action_templates`: the actions the simulator understands."""
-     task: str
--    valid_actions: tuple[str, ...]
-+    action_templates: tuple[str, ...]
-     step_limit: int
- 
- 
 --- a/bridge.py
 +++ b/bridge.py
-@@ -1,6 +1,22 @@
--"""Bridge to the benchmark. Not part of the harness: do not edit.
+@@ -1 +1,33 @@
+-"""Bridge to the benchmark. Not part of the harness: do not edit."""
 +"""Bridge to the ScienceWorld benchmark. Not part of the harness: do not edit.
- 
-+The benchmark is the ScienceWorld simulator as published, run outside src/ as a chat task (a black box: the
-+simulator, the task's rules, its step limit and its check of success). The bridge only carries messages between
-+the harness and the task:
-+  - start(): the task's first message — the goal, the description of the place and the actions the simulator
-+    understands;
-+  - send(reply): hands the task one reply of the model, as it is; returns the task's new messages —
-+    the simulator's answer to the action (role "tool"; the first tool call of a reply is the action, every
-+    further call of the reply gets a message that it was not taken), or the task's own message when the reply
-+    had no usable tool call (role "user");
-+  - finished, end: whether the task has ended the episode, and how: {"reason": "finished" | "step limit" |
-+    "error", "status": the task's own status, "detail": ...}.
-+Every call of send is a step; the task allows STEP_LIMIT steps. Success is checked by the benchmark
-+after the episode; the agent never sees anything about it.
- """
++
++The benchmark is a game of the ScienceWorld simulator, played by the rules of TALES and run outside src/ (a black
++box: the simulator, the rules, the step limit and the check of success). The bridge only carries texts between
++the harness and the game:
++  - start(): the game's first text — the task and what the simulator shows first;
++  - send(action): hands the game one action, a line of text, and returns the game's answer. An action of several
++    lines is not taken, and the answer says so. When the simulator ends the game with the task failed, the game
++    starts again inside the same steps, and the answer ends with the game's first text;
++  - finished, end: whether the game has ended the episode, and how: {"reason": "finished" | "step limit"}.
++Every call of send is a step; the game allows STEP_LIMIT steps and ends the episode earlier only when the
++simulator gives the full score for the task. Success is that full score, checked by the benchmark.
++"""
 +STEP_LIMIT = 100  # steps (calls of send) per episode
 +
 +
- class Episode:
-     def __init__(self, bench):
-         self._bench = bench
++class Episode:
++    def __init__(self, game):
++        self._game = game
++        self.steps = 0
++        self.finished = False
++        self.end = None
++
++    def start(self):
++        return self._game.start()
++
++    def send(self, action):
++        assert not self.finished, "the episode is over"
++        self.steps += 1
++        answer = self._game.act(action)
++        if self._game.end:
++            self.finished, self.end = True, self._game.end
++        return answer

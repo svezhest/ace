@@ -33,6 +33,7 @@
     },
     "scienceworld": {
       "temperature": 0.0,
+      "seed": 202411061,
       "max_tokens": 4096
     }
   },

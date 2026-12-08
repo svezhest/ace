@@ -17,5 +17,9 @@ class Original:
     def file(self, path):
         return self.git("show", f"{self.commit}:{path}")
 
+    def checked_out(self):
+        self.git("checkout", "-q", self.commit)
+        return self.folder.name
+
     def __str__(self):
         return f"{self.repository} at {self.commit[:7]}"

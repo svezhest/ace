@@ -1,83 +1,75 @@
-"""One ScienceWorld episode on the scienceworld package as published (the simulator and its scoring, unchanged).
+"""One ScienceWorld game the way TALES plays it (microsoft/tale-suite): the simulator as its
+tales/scienceworld/scienceworld_env.py loads it, and the rules of the loop of its benchmark.py.
 
-ScienceWorld has no chat task of its own, so this file is the task side that the bridge talks to, with the same
-interface as the ALFWorld task (benches/alfworld/task/fixture.py): start() and interact(reply) return
-{"messages": new chat messages, "status": the task's status, "finish": bool}. What it adds to the simulator, and
-nothing else:
-  - the opening message: the simulator's task description, its first observation and its list of action templates;
-  - the tool take_action: the first call of a reply is the action, the simulator's answer is its result (role "tool");
-    every further call of the same reply gets ONLY_FIRST; a reply with no usable call gets NO_ACTION (role "user");
-  - MAX_STEP replies per episode (every reply counts, also one with no action), as in the ALFWorld task;
-  - the simulator's own limit of moves (envStepLimit, the package's default): when it ends the episode, the end is
-    the step limit, not "finished".
-Success is the simulator's score of 100; -100 is its own verdict that the task is failed (a wrong object was
-focused on).
-"""
+  - The simulator has no limit of moves of its own, no simplifications, and the first observation is its
+    description of the task, an empty line and what it shows first. Before the game is loaded the simulator is
+    asked for the variations of the game's split, as TALES asks it: what happens in the game later depends on it.
+  - An action of several lines is not taken: the answer is ONE_ACTION.
+  - When the simulator ends the game below the full score — the task is failed — the game starts again inside the
+    same steps, and the answer is the last observation, RESTARTING and the first observation again. TALES keeps
+    "the simulator ended the game" until the next action the simulator takes, so an action that is not taken
+    right after a restart starts the game once more; this does too.
+  - The game is over at the full score or after MAX_STEP actions, taken or not.
+Success is the full score."""
 import json
+import math
+from pathlib import Path
 
 from scienceworld import ScienceWorldEnv
 
+SPLITS = Path(__file__).resolve().parent.parent / "splits.json"
+VARIATIONS_OF_SPLIT = {"train": "get_variations_train", "val": "get_variations_dev", "test": "get_variations_test"}
+
 MAX_STEP = 100
-ACTIONS = "\n\nACTIONS (OBJ is an object you name):\n"
-NO_ACTION = "No action was taken: the reply has no call of take_action with an action."
-ONLY_FIRST = "Not taken: only the first action of a reply is taken."
-RUNNING, COMPLETED, LIMIT = "running", "completed", "task limit reached"
+FULL_SCORE = 100
+ONE_ACTION = "The game only allows one action per step."
+RESTARTING = "\n\n-= Restarting =-\n"
 
 
-def action_of(reply):
-    try:
-        action = json.loads(reply["tool_calls"][0]["function"]["arguments"])["action"]
-        return action if isinstance(action, str) and action.strip() else None
-    except Exception:  # noqa: BLE001
-        return None
+def split_of(task):
+    return next(split for split, tasks in json.loads(SPLITS.read_text()).items() if split in VARIATIONS_OF_SPLIT and task in tasks)
 
 
-class Task:
+class Game:
     def __init__(self, task):
-        name, variation = task.rsplit(":", 1)
-        self.env = ScienceWorldEnv("")
-        self.env.load(name, int(variation), "")
-        self.rounds = self.score = 0
-        self.status, self.by_env_limit = RUNNING, False
-
-    def says(self, messages):
-        return {"messages": messages, "status": self.status, "finish": self.status != RUNNING}
+        self.name, variation = task.rsplit(":", 1)
+        self.variation = int(variation)
+        self.simulator = ScienceWorldEnv(self.name, envStepLimit=math.inf)
+        getattr(self.simulator, VARIATIONS_OF_SPLIT[split_of(task)])()
+        self.steps = self.score = self.highscore = self.restarts = 0
+        self.simulator_ended_the_game = False
+        self.end = None
 
     def start(self):
-        observation, _ = self.env.reset()
-        opening = (self.env.get_task_description() + "\n\n" + observation + ACTIONS
-                   + "\n".join(self.env.get_possible_actions()))
-        return self.says([{"role": "user", "content": opening}])
+        return self.first_observation()
 
-    def interact(self, reply):
-        assert self.status == RUNNING, "the episode is over"
-        self.rounds += 1
-        action, calls = action_of(reply), reply.get("tool_calls") or []
-        if action is None:
-            messages = [{"role": "user", "content": NO_ACTION}]
+    def first_observation(self):
+        self.simulator.load(self.name, self.variation, simplificationStr="", generateGoldPath=True)
+        observation, about = self.simulator.reset()
+        self.score = about["score"]
+        return about["taskDesc"] + "\n\n" + observation
+
+    def act(self, action):
+        assert self.end is None, "the game is over"
+        self.steps += 1
+        if "\n" in action.strip():
+            observation = ONE_ACTION
         else:
-            observation, _, done, info = self.env.step(action)
-            self.score = info["score"]
-            messages = [{"role": "tool", "tool_call_id": calls[0].get("id"), "content": observation}]
-            messages += [{"role": "tool", "tool_call_id": call.get("id"), "content": ONLY_FIRST} for call in calls[1:]]
-            if done:
-                self.status, self.by_env_limit = COMPLETED, abs(self.score) != 100
-        if self.status == RUNNING and self.rounds >= MAX_STEP:
-            self.status = LIMIT
-        return self.says(messages)
+            observation, _, self.simulator_ended_the_game, about = self.simulator.step(action)
+            self.score = about["score"]
+        self.highscore = max(self.score, self.highscore)
+        if self.simulator_ended_the_game and self.score == FULL_SCORE:
+            self.end = {"reason": "finished"}
+        elif self.simulator_ended_the_game:
+            self.restarts += 1
+            observation += RESTARTING + self.first_observation()
+        if self.end is None and self.steps >= MAX_STEP:
+            self.end = {"reason": "step limit"}
+        return observation
 
-    def end_of(self, status):
-        if status == LIMIT:
-            return {"reason": "step limit", "status": status}
-        if self.by_env_limit:
-            return {"reason": "step limit", "status": status, "detail": "the simulator's limit of moves"}
-        return {"reason": "finished", "status": status}
-
-    def won(self):    # for results.jsonl only, never for the agent
-        return self.score == 100
+    @property
+    def won(self):
+        return self.highscore == FULL_SCORE
 
     def close(self):
-        try:
-            self.env.close()
-        except Exception:  # noqa: BLE001
-            pass
+        self.simulator.close()

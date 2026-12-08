@@ -57,6 +57,11 @@
       "temperature": 0.0,
       "seed": 100,
       "max_tokens": null
+    },
+    "scienceworld": {
+      "temperature": 0.0,
+      "seed": 202411061,
+      "max_tokens": 100
     }
   },
   "agent": {
