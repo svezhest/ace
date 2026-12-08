@@ -30,7 +30,7 @@ class Replay:
 
     def stop(self, **first_difference_found):
         if self.difference is None:
-            self.difference = first_difference_found
+            self.difference = {"protocol": self.protocol, **first_difference_found}
         raise Stop()
 
     def run(self):
@@ -80,7 +80,6 @@ class Replay:
             return log.events[call.event_of_message[position] - 1]["event"]
         return {"kind": "model", "call": number, "at": at_log, "text": "what the model sees differs from the log",
                 "new": messages[at_now:at_now + 3], "old": expected[at_log:at_log + 3] or [call.reply],
-                "protocol": self.protocol,
                 "event_in_log": event_of(at_log) if at_log < len(expected) else "model",
                 "event_before": event_of(at_log - 1) if at_log else None,
                 "task_steps_in_log": log.task_steps_before(call), "task_steps_now": self.task_steps,

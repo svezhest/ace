@@ -2,7 +2,7 @@
 import json
 import re
 
-from nrhsi.replay.tasks import bare_output
+from nrhsi.replay.tasks import bare_answer
 
 NEW_MESSAGE_CHARS = 2000
 OLD_MESSAGE_CHARS = 300
@@ -11,7 +11,9 @@ STEP_WORDS_BY_PROTOCOL = {
     "reply": {"ran": "sent the model's action{sent} to the task", "got": "the answer",
               "norun": "does not send this action", "done": "The action is sent"},
     "code": {"ran": "ran the model's code{sent}", "got": "the output",
-             "norun": "does not run this code", "done": "The code is run"}}
+             "norun": "does not run this code", "done": "The code is run"},
+    "action": {"ran": "took the model's action{sent} in the task", "got": "the answer",
+               "norun": "does not take this action", "done": "The action is taken"}}
 
 
 def summary(difference):
@@ -39,16 +41,17 @@ def kind_of_change(difference):
 
 def in_sentences(difference):
     kind = kind_of_change(difference)
-    new = quoted(difference["new"][0], NEW_MESSAGE_CHARS) if difference["new"] else ""
+    protocol = difference["protocol"]
+    new = quoted(difference["new"][0], NEW_MESSAGE_CHARS, protocol) if difference["new"] else ""
     if kind == "added at the end":
         return f"After the last message of the log the harness now gives the model one more message: {new}"
-    words = STEP_WORDS_BY_PROTOCOL[difference["protocol"]]
+    words = STEP_WORDS_BY_PROTOCOL[protocol]
     if kind == "step skipped":
         ran = words["ran"].replace("{sent}", sent_by_model(difference))
-        answer = quoted(difference["old"][0], OLD_ANSWER_CHARS)
+        answer = quoted(difference["old"][0], OLD_ANSWER_CHARS, protocol)
         return (f"In the log the harness {ran} and the model got {words['got']}: {answer}. "
                 f"Now the harness {words['norun']}. The model gets this message instead: {new}")
-    old = quoted(difference["old"][0], OLD_MESSAGE_CHARS)
+    old = quoted(difference["old"][0], OLD_MESSAGE_CHARS, protocol)
     if kind == "reworded":
         return f"Here only the text of the harness's message to the model is different. In the log: {old} Now: {new}"
     if kind == "reworded after the step":
@@ -68,8 +71,8 @@ def as_diff(difference):
             + "".join(f"\n  + {one_line(message, NEW_MESSAGE_CHARS)}" for message in difference["new"][:3]))
 
 
-def quoted(message, limit):
-    text = bare_output(message.get("content") or "").strip().replace("\n", "\\n")
+def quoted(message, limit, protocol):
+    text = bare_answer(protocol, message.get("content") or "").strip().replace("\n", "\\n")
     return '"' + text[:limit] + ("…" if len(text) > limit else "") + '"'
 
 
