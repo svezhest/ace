@@ -74,14 +74,13 @@ episode that never finishes. With the option it says what a real model said:
 |---|---|---|---|
 | `appworld` | what Ornith 1.5 9B answered the original agent on the 57 tasks of AppWorld's dev set (`--experiment`, an experiment made by AppWorld's own `appworld run`) | 57 of 57, with the 12 successes of the original's evaluation | 1,794 |
 | `alfworld` | what Ornith 1.5 9B said in the 40 runs of the root of `graph2_alf` (`--node`) | 40 of 40 | 1,283 |
+| `scienceworld` | the scripts on 10 games, 3 scripts a game (`--games 10`) | 30 of 30 | 1,844 |
 
-For ScienceWorld the scripted model also says the simulator's own solution of the game, alone and after a failed
+For ScienceWorld the scripts have the simulator's own solution of the game in them, alone and after a failed
 task, so a game is played to the full score and through a restart; the games are test variations, the only ones
-TALES plays at that commit. ScienceWorld 1.2.3 — the version on PyPI, which TALES installs — does not always
-show a game the same way twice: the order in which it lists the objects of a room changes from process to
-process, and with it a reading taken later. Then the two differ where the simulator does. In three runs of 9
-games (3 games, each with 3 scripts) 5, 6 and 3 were the same call by call; in every other the first difference
-was such a text of the simulator. All ended the same.
+TALES plays at that commit, and no real model has played them. The simulator is ScienceWorld 1.3.0, which shows a game the same way every time.
+With 1.2.3, the version on PyPI, the order in which the objects of a room are listed changes from process to
+process, and no two plays of a game can be compared: of 9 games 3 to 6 were the same call by call.
 
 Three things outside an episode differ from how the benchmarks are reported. A node is measured on a sample of the
 benchmark's train tasks, never on its test set, and counts the tasks done in full — in ScienceWorld the games
@@ -142,7 +141,7 @@ per benchmark) and of the roles (`agent`, with `filtrator` and `evaluator` sampl
 |---|---|---|
 | `alfworld` | `alfworld` 0.4.2, `textworld` 1.7.0, `agentrl-worker` 0.4.0 and what the AgentBench task imports (`openai`, `nltk`, `pyyaml`, `numpy`); Python 3.11 | the game files of ALFWorld release 0.2.2 (`json_2.1.1`) in `benches/alfworld/data/alfworld`, or `$ALFWORLD_DATA` |
 | `appworld` | nothing more: AppWorld runs in its own checkout with its own environment, `$APPWORLD_DIR` (default `~/Projects/appworld`) | AppWorld's `data/` in that checkout |
-| `scienceworld` | `scienceworld` 1.2.3 (needs Java). For `original.py` also what TALES's zero-shot agent imports: `llm` 0.31 (TALES at that commit does not run on 0.32 and later), `gymnasium`, `numpy`, `pandas`, `wandb`, `tiktoken`, `transformers`, `tenacity`, `termcolor`, `tqdm` | comes with the package |
+| `scienceworld` | `scienceworld` 1.3.0 (needs Java), installed from its repository, `pip install git+https://github.com/allenai/ScienceWorld@e8216d6`: PyPI has 1.2.3. For `original.py` also what TALES's zero-shot agent imports: `llm` 0.31 (TALES at that commit does not run on 0.32 and later), `gymnasium`, `numpy`, `pandas`, `wandb`, `tiktoken`, `transformers`, `tenacity`, `termcolor`, `tqdm` | comes with the package |
 
 ## Running a graph
 

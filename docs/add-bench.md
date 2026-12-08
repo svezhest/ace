@@ -27,7 +27,7 @@ through the bridge decides the protocol, and the protocol decides how recorded r
   `{"messages", "status", "finish"}` — `end_of(status)`, `won()`, `close()`: see `benches/alfworld/task/fixture.py`.
 - **`code`** — the harness takes code out of the reply and the task runs it and returns what it printed. AppWorld.
 - **`action`** — the harness takes an action out of the reply, a line of text, and the task answers with a text.
-  ScienceWorld: see `benches/scienceworld/task/game.py`, 70 lines over the simulator.
+  ScienceWorld: see `benches/scienceworld/task/game.py`, 60 lines over the simulator.
 
 A benchmark with the `reply` protocol reuses `benches/common/reply/` whole: the episode, the model client, the
 event log. In the other two the task is sent a text and answers with a text; they share the event log of such a
