@@ -74,7 +74,7 @@ def play(job):
     try:
         episode = bridge.Episode(benchmark.url)
         recorder = Recorder(episode, llm)
-        conversation, reason, detail = run_harness(harness, bridge, episode, llm)
+        conversation, reason, detail = run_harness(harness, episode, llm)
         evaluation = benchmark.evaluate_and_end_process()
     finally:
         benchmark.close()

@@ -183,10 +183,10 @@
      message: str
 --- a/bridge.py
 +++ b/bridge.py
-@@ -1,8 +1,59 @@
--"""Bridge to the benchmark. Not part of the harness: do not edit.
+@@ -1 +1,52 @@
+-"""Bridge to the benchmark. Not part of the harness: do not edit."""
 +"""Bridge to the AppWorld benchmark. Not part of the harness: do not edit.
- 
++
 +This is the only place that knows the benchmark. The benchmark runs as a separate process (a black
 +box): AppWorld's own agent loop as published, with the harness as the agent; the bridge only carries
 +the harness's requests to it:
@@ -205,9 +205,7 @@
 +    "error", ...}.
 +
 +Success is checked by the benchmark after the episode; the agent never sees anything about it.
- The model reaches the harness through guard(): the same reply REPEATS times in a row ends the episode
- (end: "error", detail "repeated reply").
- """
++"""
 +import json
 +import urllib.request
 +
@@ -239,8 +237,3 @@
 +            self.finished = True
 +            self.end = {k: v for k, v in out["end"].items() if k != "steps"}
 +        return out["output"]
-+
-+
- REPEATS = 3  # the same model reply this many times in a row ends the episode (guard)
- 
- 

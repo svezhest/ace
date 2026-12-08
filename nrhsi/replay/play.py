@@ -38,12 +38,9 @@ class Replay:
         try:
             import harness
             task = recorded_task(self.protocol, bridge, self)
-            model = bridge.guard(task, self.recorded_model) if self.log.ended_by_guard else self.recorded_model
-            self.compare_end(harness.run(task, model))
+            self.compare_end(harness.run(task, self.recorded_model))
         except Stop:
             pass
-        except bridge.Loop:
-            self.guard_ended_the_run()
         except (Exception, SystemExit) as error:
             self.difference = {"kind": "crash", "call": self.model_calls, "new": [], "old": [],
                                "text": f"{type(error).__name__}: {error}\n{where_in_src(error)}"}
@@ -110,12 +107,6 @@ class Replay:
                 "the conversation at the end differs from the log")
         self.stop(kind="end", call=self.model_calls, text=text, at=at_log,
                   new=conversation[at_now:at_now + 3], old=log.conversation[at_log:at_log + 3])
-
-    def guard_ended_the_run(self):
-        if self.model_calls < len(self.log.calls):
-            self.difference = {"kind": "end", "call": self.model_calls, "new": [],
-                               "old": [self.log.calls[self.model_calls].reply],
-                               "text": "the stand's guard ends the episode here; the log goes on"}
 
 
 def first_difference(messages, expected):

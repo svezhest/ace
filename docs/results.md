@@ -12,6 +12,9 @@ How to read the scores:
 - a node without a score is a change the evaluator accepted that has not been measured: a node is measured when its
   turn to be expanded comes, the root of a cycle always;
 - no node was measured on the val or test split;
+- the graphs below ran with a stop the benchmarks themselves do not have: the bridge ended an episode after three
+  identical replies of the model in a row ("repeated reply"). It has been removed since: the starting harness and the
+  bridge now leave the end of an episode to the benchmark;
 - the graphs below ran on the code before two corrections, and their numbers are not comparable with runs after them:
   the GigaChat proxy rewrote the history of tool calls for the harness being improved too (in `sw_1206_sci`, 2,921 of
   its 22,615 requests; in `gg_1206_app` and `gg_1206_alf`, none) — it is now a plain transport; and the replay of

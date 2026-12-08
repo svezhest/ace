@@ -60,15 +60,11 @@ class Recording:
 
     @property
     def ended_by_task(self):
-        return self.end.get("reason") not in (None, "stopped") and self.end.get("detail") != "repeated reply"
+        return self.end.get("reason") not in (None, "stopped")
 
     @property
     def stopped_by_stand(self):
         return self.end.get("reason") == "stopped"
-
-    @property
-    def ended_by_guard(self):
-        return self.end.get("detail") == "repeated reply"
 
     @property
     def has_harness_events(self):

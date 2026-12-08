@@ -77,7 +77,7 @@
  
 --- a/bridge.py
 +++ b/bridge.py
-@@ -1,8 +1,24 @@
+@@ -1,6 +1,22 @@
 -"""Bridge to the benchmark. Not part of the harness: do not edit.
 +"""Bridge to the ScienceWorld benchmark. Not part of the harness: do not edit.
  
@@ -94,8 +94,6 @@
 +    "error", "status": the task's own status, "detail": ...}.
 +Every call of send is a step; the task allows STEP_LIMIT steps. Success is checked by the benchmark
 +after the episode; the agent never sees anything about it.
- The model reaches the harness through guard(): the same reply REPEATS times in a row ends the episode
- (end: "error", detail "repeated reply").
  """
 +STEP_LIMIT = 100  # steps (calls of send) per episode
 +

@@ -154,10 +154,11 @@
  @dataclass(frozen=True)
 --- a/bridge.py
 +++ b/bridge.py
-@@ -3,6 +3,28 @@
- The model reaches the harness through guard(): the same reply REPEATS times in a row ends the episode
- (end: "error", detail "repeated reply").
- """
+@@ -1 +1,23 @@
+-"""Bridge to the benchmark. Not part of the harness: do not edit."""
++"""Bridge to the benchmark. Not part of the harness: do not edit.
++
++"""
 +class Episode:
 +    def __init__(self, bench):
 +        self._bench = bench
@@ -178,8 +179,3 @@
 +        assert not self.finished, "the episode is over"
 +        self.steps += 1
 +        return self._take(self._bench.interact(reply))
-+
-+
- REPEATS = 3  # the same model reply this many times in a row ends the episode (guard)
- 
- 

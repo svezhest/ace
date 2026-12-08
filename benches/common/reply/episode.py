@@ -12,7 +12,7 @@ def play(job, task):
     recorder = Recorder(task)
     episode = bridge.Episode(recorder)
     llm = Client(job["gen"], job["wall_limit"])
-    conversation, reason, detail = run_harness(harness, bridge, episode, llm)
+    conversation, reason, detail = run_harness(harness, episode, llm)
     if task.won():
         reason = "success"
     elif reason is None:

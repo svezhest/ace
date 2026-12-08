@@ -70,8 +70,7 @@ drops it must show up as a `harness` event — the roles reason about the harnes
 
 A starting harness is made layer by layer, each layer a `harness.patch` and the files it adds:
 
-1. the common template, `benches/common/template/`: the agent loop, the hooks and their types, and the part of
-   `bridge.py` that is the stand's — `guard(episode, llm)` and `Loop`, the stop for a model that repeats itself;
+1. the common template, `benches/common/template/`: the agent loop, the hooks and their types;
 2. what the benchmarks with the same protocol share, `benches/common/PROTOCOL/start/` (there is one for `reply`):
    the tool `take_action`, the bridge's `Episode` over a chat task, the prompts for a reply without a usable call;
 3. the benchmark's own `start/`: `STEP_LIMIT` and what `bridge.py` says about the task, how the task lists its

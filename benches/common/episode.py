@@ -1,5 +1,4 @@
-"""Playing an episode, whatever the benchmark: the harness runs under the stand's guard, and the runner keeps how
-it went."""
+"""Playing an episode, whatever the benchmark: the harness runs, and the runner keeps how it went."""
 import sys
 import time
 import traceback
@@ -15,12 +14,10 @@ def bridge_and_harness_of(src):
     return bridge, harness
 
 
-def run_harness(harness, bridge, episode, llm):
+def run_harness(harness, episode, llm):
     conversation, reason, detail = None, None, ""
     try:
-        conversation = harness.run(episode, bridge.guard(episode, llm))
-    except bridge.Loop:
-        pass
+        conversation = harness.run(episode, llm)
     except EpisodeEnd as end:
         reason, detail = end.reason, end.detail
     except Exception:
@@ -33,7 +30,7 @@ def run_harness(harness, bridge, episode, llm):
 def how_it_ended(end):
     if end is None:
         return "harness stopped early"
-    if end.get("detail") in ("repeated action", "repeated reply"):
+    if end.get("detail") == "repeated action":
         return end["detail"]
     return end["reason"]
 
