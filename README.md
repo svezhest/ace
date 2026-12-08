@@ -78,9 +78,10 @@ episode that never finishes. With the option it says what a real model said:
 
 For ScienceWorld the scripts have the simulator's own solution of the game in them, alone and after a failed
 task, so a game is played to the full score and through a restart; the games are test variations, the only ones
-TALES plays at that commit, and no real model has played them. The simulator is ScienceWorld 1.3.0, which shows a game the same way every time.
-With 1.2.3, the version on PyPI, the order in which the objects of a room are listed changes from process to
-process, and no two plays of a game can be compared: of 9 games 3 to 6 were the same call by call.
+TALES plays at that commit, and no real model has played them. The simulator is ScienceWorld 1.3.0, which shows
+a game the same way every time. With 1.2.3, the version on PyPI, the order in which the objects of a room are
+listed changes from process to process, and no two plays of a game can be compared: of 9 games 3 to 6 were the
+same call by call.
 
 Three things outside an episode differ from how the benchmarks are reported. A node is measured on a sample of the
 benchmark's train tasks, never on its test set, and counts the tasks done in full — in ScienceWorld the games
