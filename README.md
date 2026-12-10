@@ -79,6 +79,33 @@ benchmark's train tasks, never on its test set, so a score of a node is not a le
 client of AppWorld puts on the wire fields that say nothing to the model — the fields of an earlier reply it left
 null, and a mark on the last message for providers that cache prompts — which the method's client does not send.
 
+## Results
+
+> **NO MEASUREMENT ON A TEST SET HAS BEEN MADE.** Every number below is counted on train tasks. Until the test
+> measurements are made, none of these numbers is a result of the method on a benchmark.
+
+The roots of the cycles of every graph run so far, as of 10.12.2026: the first root is the starting harness, each next
+one is the merge of the cycle before it. A number is how many of 40 train tasks the benchmark counted as solved;
+every root was measured once, on a sample of its own.
+
+On the code of this branch, where a graph starts from the benchmark's own agent:
+
+| graph | benchmark | model of the harness and of every role | roots, solved of 40 train tasks | test |
+|---|---|---|---|---|
+| `gg3_app` | AppWorld | GigaChat-4 708B, cloud.ru | 27 → 34 → 0 → 11 → 36 | **not measured** |
+| `graph3_app` | AppWorld | Ornith 1.5 9B (MLX, 8 bit), local | 10 → 4 | **not measured** |
+| `graph3_alf` | ALFWorld | Ornith 1.5 9B (MLX, 8 bit), local | 25 | **not measured** |
+
+On earlier code, where the starting harness was not yet the benchmark's own agent:
+
+| graph | benchmark | model of the harness and of every role | roots, solved of 40 train tasks | test |
+|---|---|---|---|---|
+| `gg_1206_app` | AppWorld | GigaChat-4 708B, cloud.ru | 21 → 33 | **not measured** |
+| `gg_1206_alf` | ALFWorld | GigaChat-4 708B, cloud.ru | 37 → 40 | **not measured** |
+| `sw_1206_sci` | ScienceWorld | GigaChat-4 708B, cloud.ru | 18 → 18 → 19 | **not measured** |
+| `graph2_app` | AppWorld | Ornith 1.5 9B (MLX, 8 bit), local | 10 → 10 | **not measured** |
+| `graph2_alf` | ALFWorld | Ornith 1.5 9B (MLX, 8 bit), local | 25 | **not measured** |
+
 ## Layout
 
 ```
@@ -97,13 +124,13 @@ benches/
   alfworld/  appworld/  scienceworld/     README.md, bench.json, splits.json, make_splits.py, runner/, start/,
                                           task/ (the task side of an episode, where the benchmark has no server)
 stands/       stand profiles: the model and how every role calls it; what starts the stand
-docs/         add-bench.md, results.md
+docs/         add-bench.md
 ```
 
 ## Setup
 
 The method runs on macOS: the roles' shell is confined with `sandbox-exec`, and git is the one of the Command Line
-Tools (`/Library/Developer/CommandLineTools`). The measurements in `docs/results.md` ran the method under
+Tools (`/Library/Developer/CommandLineTools`). The measurements of [Results](#results) ran the method under
 Python 3.14 and gave the roles' shell Python 3.11.
 
 ```
@@ -159,4 +186,3 @@ benches/alfworld/.venv/bin/python benches/alfworld/runner/run.py --view DIR_WITH
 ## More
 
 - [`docs/add-bench.md`](docs/add-bench.md) — what a benchmark consists of and how to add one.
-- [`docs/results.md`](docs/results.md) — the graphs run so far, node by node, with the commits of the code they ran on.
