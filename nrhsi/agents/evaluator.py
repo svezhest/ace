@@ -133,14 +133,17 @@ class Evaluator(BasicAgent):
         return both, reply.usage, 2
 
 
-CLOSED_THINKING, CUT_OFF_THINKING = re.compile(r"<think>.*?</think>", re.S), re.compile(r"<think>.*\Z", re.S)
+INNERMOST_CLOSED_THINKING = re.compile(r"<think>(?:(?!<think>).)*?</think>", re.S)
 VERDICT_WORD = r"(?:Ok|OK|Failed|FAILED)"
 CHOICE_OF_THE_ANSWER_FORM = rf"\**\s*(?:or|/)\s*\**{VERDICT_WORD}"
 VERDICT = re.compile(rf"Verdict\**\s*:?\s*\**\s*({VERDICT_WORD})\b(?!{CHOICE_OF_THE_ANSWER_FORM})")
 
 
 def without_thinking(text):
-    return CUT_OFF_THINKING.sub("", CLOSED_THINKING.sub("", text or ""))
+    text = text or ""
+    while INNERMOST_CLOSED_THINKING.search(text):
+        text = INNERMOST_CLOSED_THINKING.sub("", text)
+    return text
 
 
 def verdict_in(answer):
