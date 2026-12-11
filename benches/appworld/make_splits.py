@@ -1,5 +1,5 @@
-"""Writes splits.json from AppWorld's dataset files: train = AppWorld's train, val = its dev. test_normal and
-test_challenge are not listed: they are never run.
+"""Writes splits.json from AppWorld's dataset files: train = AppWorld's train, val = its dev, test = its
+test_normal. test_challenge is not listed: it is never run.
 
     python3 benches/appworld/make_splits.py        AppWorld is in $APPWORLD_DIR, or ~/Projects/appworld"""
 import json
@@ -7,8 +7,8 @@ import os
 from pathlib import Path
 
 DATASETS = Path(os.environ.get("APPWORLD_DIR") or Path.home() / "Projects" / "appworld") / "data" / "datasets"
-NOTE = ("train = AppWorld train (material: random tasks); val = AppWorld dev; "
-        "test_normal and test_challenge are not used at all (not listed, runner has no test split).")
+NOTE = ("train = AppWorld train (material: random tasks); val = AppWorld dev; test = AppWorld test_normal; "
+        "test_challenge is not used at all (not listed).")
 
 
 def tasks(dataset):
@@ -16,11 +16,10 @@ def tasks(dataset):
 
 
 def main():
-    train, val = tasks("train"), tasks("dev")
-    assert not set(train) & set(val)
-    for never_run in ("test_normal", "test_challenge"):
-        assert not (set(train) | set(val)) & set(tasks(never_run))
-    splits = {"_note": NOTE, "train": train, "val": val}
+    train, val, test, never_run = tasks("train"), tasks("dev"), tasks("test_normal"), tasks("test_challenge")
+    listed = train + val + test
+    assert len(set(listed)) == len(listed) and not set(listed) & set(never_run)
+    splits = {"_note": NOTE, "train": train, "val": val, "test": test}
     Path(__file__).with_name("splits.json").write_text(json.dumps(splits, indent=0) + "\n")
     print({name: len(of_split) for name, of_split in splits.items() if name != "_note"})
 
