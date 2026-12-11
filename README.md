@@ -174,5 +174,5 @@ benches/alfworld/.venv/bin/python benches/alfworld/runner/run.py --view DIR_WITH
 ## More
 
 - [`docs/add-bench.md`](docs/add-bench.md) — what a benchmark consists of and how to add one.
-- [`docs/results.md`](docs/results.md) — the roots of the cycles of the graphs run so far, on train tasks.
-  **No measurement on a test set has been made.**
+- [`docs/results.md`](docs/results.md) — the roots of the cycles of the graphs run so far, on train tasks, and
+  the last roots of three graphs against their starting harnesses on test tasks. **Test tasks were run once a side.**
